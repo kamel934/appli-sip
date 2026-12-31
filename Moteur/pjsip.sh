@@ -5,7 +5,7 @@ set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd); dans=$(mktemp -d)
 git clone -q --depth 1 --branch 2.18 https://github.com/pjsip/pjproject "$dans/pjproject" 2> /dev/null
 cd "$dans/pjproject"
-[ "$(git rev-parse HEAD)" = e48f5e795eeb355908c064adb3c8c0ef5cf4f992 ] || { echo "Ce n’est pas la version prévue de PJSIP"; exit 1; }
+[ "$(git rev-parse HEAD)" = bd4a7189d83d94237b6f42f3b8274664dbe6ff94 ] || { echo "Ce n’est pas la version prévue de PJSIP"; exit 1; }
 perl -0pi -e 's|(/\* build-xcframework\.sh appends)|#undef  PJ_HAS_IPV6\n#define PJ_HAS_IPV6                         1\n\n$1|' build/apple/config_site.h
 grep -q '^#define PJ_HAS_IPV6 *1' build/apple/config_site.h
 code=0; ./build/apple/build-xcframework.sh > "$dans/journal.log" 2>&1 || code=$?
