@@ -16,7 +16,7 @@ struct Appels: View {
     var body: some View {
         List {
             if !tel.reseau.ouvert { alerte("wifi.slash", "Pas d’internet", "Tes lignes reviennent dès que ça repart.") { nav.va(.diagnostic) } } else {
-                ForEach(tel.enPanne) { l in alerte("exclamationmark.triangle.fill", tel.etat(l.id) == .refusee ? "\(l.nom) : codes refusés" : "\(l.nom) ne répond pas", "Touche pour voir et réparer.") { nav.va(.ligne(l.id)) } }
+                ForEach(tel.enPanne) { l in alerte("exclamationmark.triangle.fill", tel.etat(l.id) == .refusee ? "\(l.nom) : codes refusés" : tel.etat(l.id) == .barree ? "\(l.nom) : refusée sur ce réseau" : "\(l.nom) ne répond pas", "Touche pour voir et réparer.") { nav.va(.ligne(l.id)) } }
             }
             Section {
                 if donnees.prefs.favorisVisibles, !donnees.favoris.isEmpty { favoris }

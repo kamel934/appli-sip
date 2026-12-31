@@ -139,6 +139,9 @@ public final class Moteur: @unchecked Sendable {
         "sip:" + (utilisateur.isEmpty ? "" : AdresseSIP.echappe(utilisateur) + "@") + hote(c.ligne.domaine) + (direct(c) ? ":\(c.chemin.port)" + suite(c.chemin) : "")
     }
 
+    /// Un 403 donné avant même de demander le mot de passe : c’est la connexion internet, ou l’adresse de la ligne, qui ne plaît pas.
+    public static let porteFermee = 4030
+
     public func inscris(_ c: Compte) async throws {
         try await sur { [self] in
             let id = c.ligne.id, r = c.ligne.reglages, t = Textes()
@@ -170,6 +173,7 @@ public final class Moteur: @unchecked Sendable {
                 a.pointee.ka_interval = UInt32(r.contact < 0 ? 0 : r.contact == 0 ? 15 : r.contact)
                 a.pointee.mwi_enabled = 1
                 a.pointee.vid_out_auto_transmit = 0
+                a.pointee.ipv6_sip_use = c.chemin.v6 ? PJSUA_IPV6_ENABLED_USE_IPV6_ONLY : PJSUA_IPV6_DISABLED
                 a.pointee.ipv6_media_use = c.chemin.v6 ? PJSUA_IPV6_ENABLED_USE_IPV6_ONLY : PJSUA_IPV6_DISABLED
                 a.pointee.nat64_opt = c.chemin.traduit ? PJSUA_NAT64_ENABLED : PJSUA_NAT64_DISABLED
                 // Proposer le chiffrement de la voix n’a de sens que si les clés passent elles-mêmes dans une connexion chiffrée.
@@ -381,7 +385,19 @@ public final class Moteur: @unchecked Sendable {
 private func surInscription(_ n: pjsua_acc_id, _ i: UnsafeMutablePointer<pjsua_reg_info>?) {
     guard let m = Moteur.courant, let c = i?.pointee.cbparam?.pointee, let l = m.ligne(n) else { return }
     let bien = c.status == 0 && c.code / 100 == 2
-    m.dire(.inscrite(ligne: l, code: bien ? (i?.pointee.renew == 0 ? 0 : 200) : c.code / 100 == 2 ? 503 : Int(c.code), raison: c.status != 0 ? raison(c.status) : c.reason.texte))
+    var code = Int(c.code), dit = c.reason.texte
+    if c.status == 0, let r = c.rdata {
+        // Le détail du refus, « 399 serveur "raison" ».
+        let t = Textes()
+        var nom = t("Warning")
+        if let msg = r.pointee.msg_info.msg, let h = pjsip_msg_find_hdr_by_name(msg, &nom, nil) {
+            let m = h.assumingMemoryBound(to: pjsip_generic_string_hdr.self).pointee.hvalue.texte.split(separator: "\"")
+            if m.count > 1 { dit += ", \(m[1])" }
+        }
+        // Refusée sans qu’on lui ait demandé de prouver qui elle est.
+        if code == 403, let x = pjsip_rdata_get_tsx(r), let q = x.pointee.last_tx, let msg = q.pointee.msg, pjsip_msg_find_hdr(msg, PJSIP_H_AUTHORIZATION, nil) == nil { code = Moteur.porteFermee }
+    }
+    m.dire(.inscrite(ligne: l, code: bien ? (i?.pointee.renew == 0 ? 0 : 200) : c.code / 100 == 2 ? 503 : code, raison: c.status != 0 ? raison(c.status) : dit))
 }
 private func surEntrant(_ n: pjsua_acc_id, _ a: pjsua_call_id, _ r: UnsafeMutablePointer<pjsip_rx_data>?) {
     guard let m = Moteur.courant, let l = m.ligne(n) else { pjsua_call_hangup(a, 480, nil, nil); return }

@@ -9,14 +9,14 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 jobs:
   coeur:
-    if: ${{ !contains(github.event.head_commit.message, '[court]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[court]') || contains(github.event.head_commit.message, '[moteur]') }}
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: swift test 2>&1 | tail -n 150; exit ${PIPESTATUS[0]}
   moteur:
-    if: ${{ !contains(github.event.head_commit.message, '[court]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[court]') || contains(github.event.head_commit.message, '[moteur]') }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -79,7 +79,7 @@ jobs:
         if: ${{ !cancelled() && env.UDID != '' }}
         run: |
           nohup node faux-operateur/operateur.mjs 5070 5080 > operateur.log 2>&1 &
-          code=0; xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build ${{ contains(github.event.head_commit.message, '[court]') && '-only-testing:LigneEssais/Parcours/testAppeler -only-testing:LigneEssais/Parcours/testDomaine' || '' }} -resultBundlePath essais.xcresult > essais.log 2>&1 || code=$?
+          code=0; xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build ${{ contains(github.event.head_commit.message, '[court]') && '-only-testing:LigneEssais/Parcours/testAppeler -only-testing:LigneEssais/Parcours/testDomaine -only-testing:LigneEssais/Parcours/testBarree -only-testing:LigneEssais/Parcours/testCodesRefuses' || '' }} -resultBundlePath essais.xcresult > essais.log 2>&1 || code=$?
           grep -E "Test Case.*(passed|failed)|error: |Introuvable" essais.log | sort -u | cut -c1-500 | head -60 || true
           xcrun xcresulttool export attachments --path essais.xcresult --output-path photos/essais > /dev/null 2>&1 || true
           exit $code

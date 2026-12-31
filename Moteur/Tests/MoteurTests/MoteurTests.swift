@@ -81,6 +81,16 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
         let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Self.udp, motDePasse: "faux")); defer { m.retire(l.id) }
         #expect([401, 403].contains(try await o.inscrite(l.id)))
     }
+    /// Il ignore les questions, refuse l’IPv4 avant de demander le mot de passe, et accepte l’IPv6.
+    @Test func unOperateurDifficile() async throws {
+        try await m.demarre(agent: "Essai/1.0"); o.vide()
+        let e = [Entree(hote: "localhost", port: 5072, transport: .udp)]
+        let r = await Sonde.mesure(e, adresses: .automatique, prive: false, identite: "1001@operateur.test", attente: 30, sursis: 10)
+        #expect(Set(r.map(\.chemin.v6)) == [false, true], "\(r)\n\(Moteur.journal.suffix(3000))")
+        let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Chemin(hote: "localhost", port: 5072, transport: .udp, v6: false), motDePasse: "secret1"))
+        let code = try await o.inscrite(l.id); #expect(code == Moteur.porteFermee, "\(Moteur.journal.suffix(5000))"); m.retire(l.id)
+        try await avec(ligne(), "secret1", Chemin(hote: "localhost", port: 5072, transport: .udp, v6: true)) { id in let a = try await enLigne(id); try await Task.sleep(for: .seconds(1)); #expect(try await commande("etat").range(of: #""paquets":[1-9]"#, options: .regularExpression) != nil); m.raccroche(a); _ = try await o.etat(a, .fini) }
+    }
     @Test func identifiantDifferentDeLAdresse() async throws {
         try await avec(ligne("+33199005206", "NDI0199005206.ABC.THD@operateur.test"), "exemple123") { id in let a = try await enLigne(id); m.raccroche(a); _ = try await o.etat(a, .fini) }
     }

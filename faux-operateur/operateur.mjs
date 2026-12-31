@@ -32,23 +32,25 @@ function identifie(q, voie, compte) {
 
 // ---------- La voix : ce qui arrive repart, et les touches sont notées.
 function voix(d) {
-  const s = dgram.createSocket('udp4'); d.voix = s; d.recus = 0; let derniere = -1;
+  const s = dgram.createSocket(d.voie.v6 ? 'udp6' : 'udp4'); d.voix = s; d.recus = 0; let derniere = -1;
   s.on('message', (m, r) => { if (m.length < 12) return; d.recus++; const type = m[1] & 127; if (type >= 96 && m.length === 16 && type === d.touches) { const h = m.readUInt32BE(4); if (h !== derniere) { derniere = h; note('touche', { appel: d.numero, touche: '0123456789*#ABCD'[m[12]], par: 'rtp' }); } return; } if (!d.attente) s.send(m, r.port, r.address); });
-  return new Promise(ok => s.bind(0, HOTE, () => ok(s.address().port)));
+  return new Promise(ok => s.bind(0, d.voie.v6 ? '::1' : HOTE, () => ok(s.address().port)));
 }
 const CODECS = { opus: '48000/2', G722: '8000', PCMA: '8000', PCMU: '8000' };
 function sdp(d, offre, sens = 'sendrecv') {
   const audio = offre?.split(/\r?\nm=/)[1] || '', types = audio.split('\r\n')[0].split(' ').slice(3), noms = Object.fromEntries([...audio.matchAll(/a=rtpmap:(\d+) ([^\r\n]+)/g)].map(m => [m[1], m[2]])), statiques = { 0: 'PCMU/8000', 8: 'PCMA/8000', 9: 'G722/8000' };
   const choisi = offre ? types.find(t => /^(opus|G722|PCMA|PCMU)\//i.test(noms[t] || statiques[t] || '')) : '8', touches = offre ? types.find(t => /telephone-event\/8000/.test(noms[t] || '')) || types.find(t => /telephone-event/.test(noms[t] || '')) : '101';
   d.touches = +touches; d.codec = noms[choisi] || statiques[choisi];
-  return ['v=0', `o=- ${d.version = (d.version || 1) + 1} ${d.version} IN IP4 ${HOTE}`, 's=-', `c=IN IP4 ${HOTE}`, 't=0 0', `m=audio ${d.port} RTP/AVP ${choisi}${touches ? ' ' + touches : ''}`, `a=rtpmap:${choisi} ${d.codec}`, ...(touches ? [`a=rtpmap:${touches} ${noms[touches] || 'telephone-event/8000'}`, `a=fmtp:${touches} 0-16`] : []), 'a=' + sens, ''].join('\r\n');
+  return ['v=0', `o=- ${d.version = (d.version || 1) + 1} ${d.version} IN ${ou(d.voie)}`, 's=-', `c=IN ${ou(d.voie)}`, 't=0 0', `m=audio ${d.port} RTP/AVP ${choisi}${touches ? ' ' + touches : ''}`, `a=rtpmap:${choisi} ${d.codec}`, ...(touches ? [`a=rtpmap:${touches} ${noms[touches] || 'telephone-event/8000'}`, `a=fmtp:${touches} 0-16`] : []), 'a=' + sens, ''].join('\r\n');
 }
-const TEXTE = ['Content-Type: application/sdp'], contact = v => `Contact: <sip:operateur@${HOTE}:${v.local}${v.nom === 'udp' ? '' : ';transport=' + v.nom}>`;
+const TEXTE = ['Content-Type: application/sdp'], contact = v => `Contact: <sip:operateur@${v.v6 ? '[::1]' : HOTE}:${v.local}${v.nom === 'udp' ? '' : ';transport=' + v.nom}>`;
+
+const ou = v => v.v6 ? 'IP6 ::1' : 'IP4 ' + HOTE;
 
 // ---------- Ce que l'opérateur demande lui-même dans un appel en cours.
 function demande(d, methode, plus = [], corps = '', cseq) {
   d.cseq = cseq || (d.cseq || 100) + 1;
-  d.voie.envoie([`${methode} ${d.cible} SIP/2.0`, `Via: SIP/2.0/${d.voie.nom.toUpperCase()} ${HOTE}:${d.voie.local};rport;branch=z9hG4bK${methode === 'ACK' && d.branche ? jeton() : d.branche2 = jeton()}`, 'Max-Forwards: 70', 'From: ' + d.moi, 'To: ' + d.lui, 'Call-ID: ' + d.id, `CSeq: ${d.cseq} ${methode}`, contact(d.voie), ...plus, 'Content-Length: ' + Buffer.byteLength(corps), '', corps].join('\r\n'));
+  d.voie.envoie([`${methode} ${d.cible} SIP/2.0`, `Via: SIP/2.0/${d.voie.nom.toUpperCase()} ${d.voie.v6 ? '[::1]' : HOTE}:${d.voie.local};rport;branch=z9hG4bK${methode === 'ACK' && d.branche ? jeton() : d.branche2 = jeton()}`, 'Max-Forwards: 70', 'From: ' + d.moi, 'To: ' + d.lui, 'Call-ID: ' + d.id, `CSeq: ${d.cseq} ${methode}`, contact(d.voie), ...plus, 'Content-Length: ' + Buffer.byteLength(corps), '', corps].join('\r\n'));
 }
 function finit(d) { d.voix?.close(); d.voix = null; delete dialogues[d.id]; note('fin', { numero: d.numero, paquets: d.recus || 0 }); }
 
@@ -66,6 +68,8 @@ async function recoit(texte, voie) {
     }
     return;
   }
+  if (voie.difficile && q.methode === 'OPTIONS') return;
+  if (voie.difficile && !voie.v6) return repond(q, voie, 403, 'Forbidden', ['Warning: 399 porte.operateur.test "CLF interrogation failure"']);
   switch (q.methode) {
     case 'OPTIONS': return repond(q, voie, 200, 'OK', ['Accept: application/sdp']);
     case 'REGISTER': {
@@ -111,6 +115,8 @@ async function appelle(compte, de, nom) {
 
 // ---------- Les trois transports.
 const u = dgram.createSocket('udp4'); u.on('message', (m, r) => recoit(m.toString(), { nom: 'udp', local: PORT, ip: r.address, port: r.port, envoie: t => u.send(t, r.port, r.address) })); u.bind(PORT, HOTE);
+// Un opérateur difficile, comme il en existe : il ignore les questions, et n'accepte une ligne qu'en IPv6.
+for (const v6 of [false, true]) { const x = dgram.createSocket(v6 ? 'udp6' : 'udp4'); x.on('error', e => note('pas d’IPv6', { raison: e.code })); x.on('message', (m, r) => recoit(m.toString(), { nom: 'udp', local: PORT + 2, ip: r.address, port: r.port, v6, difficile: true, envoie: t => x.send(t, r.port, r.address) })); x.bind(PORT + 2, v6 ? '::1' : HOTE); }
 const flux = (nom, local) => s => { let t = ''; const voie = { nom, local, ip: s.remoteAddress, port: s.remotePort, envoie: x => s.writable && s.write(x) }; s.on('error', () => {}); s.on('data', m => { t += m; for (;;) { t = t.replace(/^(\r\n)+/, ''); const i = t.indexOf('\r\n\r\n'); if (i < 0) return; const n = +((/\r\n(?:content-length|l)\s*:\s*(\d+)/i.exec(t.slice(0, i)) || [, 0])[1]); if (t.length < i + 4 + n) return; const un = t.slice(0, i + 4 + n); t = t.slice(i + 4 + n); recoit(un, voie); } }); };
 net.createServer(flux('tcp', PORT)).listen(PORT, HOTE);
 if (CLE) tls.createServer({ key: readFileSync(CLE), cert: readFileSync(CERT) }, flux('tls', PORT + 1)).on('tlsClientError', () => note('certificat refusé')).listen(PORT + 1, HOTE);

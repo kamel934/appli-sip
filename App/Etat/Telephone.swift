@@ -4,7 +4,7 @@ import Observation
 import UIKit
 import UserNotifications
 
-enum EtatLigne: Equatable { case connexion, prete, refusee, coupee, panne(Date) }
+enum EtatLigne: Equatable { case connexion, prete, refusee, barree, coupee, panne(Date) }
 
 /// Une conversation, du premier son au dernier.
 @Observable final class EnCours: Identifiable {
@@ -32,7 +32,7 @@ enum EtatLigne: Equatable { case connexion, prete, refusee, coupee, panne(Date) 
     func duree(_ d: Date = .now) -> Int { depuis.map { max(0, Int(d.timeIntervalSince($0))) } ?? 0 }
 }
 
-enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
+enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
 
 /// Relie tout : les lignes, les appels, iOS et ce que l’appli retient.
 @Observable final class Telephone {
@@ -88,7 +88,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
     // MARK: Lignes
 
     func etat(_ id: UUID) -> EtatLigne { etats[id] ?? .connexion }
-    var enPanne: [Ligne] { donnees.lignes.filter { if case .panne = etat($0.id) { true } else { etat($0.id) == .refusee } } }
+    var enPanne: [Ligne] { donnees.lignes.filter { switch etat($0.id) { case .panne, .refusee, .barree: true; default: false } } }
 
     /// `sonde` vaut vrai quand le chemin connu n’est peut-être plus le bon.
     func connecte(_ id: UUID, sonde: Bool = false) {
@@ -105,14 +105,18 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
             if Task.isCancelled || code == 200 || Self.codesFaux(code) { return }
         }
         guard reseau.ouvert else { etats[id] = .panne(.now); return }
-        for (c, d) in await chemins(l).prefix(4) {
-            guard !Task.isCancelled else { return }
+        var barrees: Set<Bool> = [], n = 0
+        for (c, d) in await chemins(l) where !barrees.contains(c.v6) {
+            n += 1
+            guard !Task.isCancelled, n <= 4 else { break }
             let code = await essaie(l, c, mdp, cle)
             if Task.isCancelled { return }
             if code == 200 { donnees.change(id) { $0.chemin = c }; if let d { delais[id] = Int(d.rounded()) }; return }
             if Self.codesFaux(code) { return }
+            if code == Moteur.porteFermee { barrees.insert(c.v6) }
         }
-        if !Task.isCancelled { if etat(id) != .refusee { etats[id] = .panne(.now) }; note("\(l.nom), pas de réponse du serveur") }
+        if Task.isCancelled { return }
+        if !barrees.isEmpty { etats[id] = .barree } else { if etat(id) != .refusee { etats[id] = .panne(.now) }; note("\(l.nom), pas de réponse du serveur") }
     }
     private static func codesFaux(_ c: Int) -> Bool { [401, 403, 404, 407].contains(c) }
 
@@ -120,9 +124,9 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
     private func chemins(_ l: Ligne) async -> [(Chemin, Double?)] {
         var e = Chemins.entrees(serveurs: l.serveurs, domaine: l.domaine, transport: l.reglages.transport)
         if l.serveurs.isEmpty { e = await Sonde.annonces(l.domaine).filter { l.reglages.transport == nil || $0.transport == l.reglages.transport } + e }
-        let r = await Sonde.mesure(e, adresses: l.reglages.adresses, prive: l.reglages.certificatPrive)
+        let r = await Sonde.mesure(e, adresses: l.reglages.adresses, prive: l.reglages.certificatPrive, identite: AdresseSIP.echappe(l.utilisateur) + "@" + l.domaine)
         guard r.isEmpty else { return r.map { ($0.chemin, $0.delai) } }
-        return e.sorted { ($0.transport == .udp ? 0 : 1) < ($1.transport == .udp ? 0 : 1) }.prefix(3).map { (Chemin(hote: $0.hote, port: $0.port, transport: $0.transport, v6: l.reglages.adresses == .v6), nil) }
+        return e.sorted { ($0.transport == .udp ? 0 : 1) < ($1.transport == .udp ? 0 : 1) }.prefix(2).flatMap { x in [false, true].filter { l.reglages.adresses == .automatique || (l.reglages.adresses == .v6) == $0 }.map { (Chemin(hote: x.hote, port: x.port, transport: x.transport, v6: $0), nil) } }
     }
     /// Le code de l’opérateur, ou 408 s’il se tait.
     private func essaie(_ l: Ligne, _ c: Chemin, _ mdp: String, _ cle: String) async -> Int {
@@ -151,8 +155,12 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
         var base = codes.ligne(premiere, nom: nom, icone: icone)
         let transport = base.reglages.transport
         base.reglages = reglages; if base.reglages.transport == nil { base.reglages.transport = transport }
-        var refusee = false
-        for (c, d) in await chemins(base).prefix(4) {
+        var refusee = false, barrees: Set<Bool> = [], n = 0
+        let possibles = await chemins(base)
+        refus = possibles.contains { $0.0.v6 } ? [] : ["IPv6 : rien trouvé"]
+        for (c, d) in possibles where !barrees.contains(c.v6) {
+            n += 1; if n > 4 { break }
+            var fermee = false
             for i in codes.identites {
                 if Task.isCancelled { return .muette }
                 var l = codes.ligne(i, nom: nom, icone: icone)
@@ -168,13 +176,20 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
                     return .reussie(l, delai: d.map { Int($0.rounded()) })
                 }
                 moteur.retire(l.id); etats[l.id] = nil
-                if Self.codesFaux(code) { refusee = true } else { break }
+                let dit = "\(c.v6 ? "IPv6" : "IPv4"), \(c.transport.rawValue) : " + (code == 408 ? "pas de réponse" : "\(code == Moteur.porteFermee ? 403 : code) \(raisons[l.id] ?? "")"); raisons[l.id] = nil
+                if !refus.contains(dit) { refus.append(dit); note("Installation, \(dit)") }
+                // Un autre nom peut plaire davantage : on les essaie tous avant de conclure.
+                if code == Moteur.porteFermee { fermee = true } else if Self.codesFaux(code) { refusee = true } else { break }
             }
+            if fermee { barrees.insert(c.v6) }
             // Refusée partout ici : un autre chemin mène aux mêmes codes.
             if refusee { return .refusee }
         }
-        return .muette
+        return barrees.isEmpty ? .muette : .barree
     }
+    /// Ce que l’opérateur a répondu pendant la dernière installation manquée.
+    private(set) var refus: [String] = []
+    @ObservationIgnored private var raisons: [UUID: String] = [:]
     func presente() { enInstallation = false }
     /// Un réglage a changé : la ligne se présente de nouveau.
     func reapplique(_ id: UUID) { moteur.retire(id); connecte(id, sonde: true) }
@@ -393,7 +408,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
 
     private func recois(_ e: Evenement) {
         switch e {
-        case let .inscrite(id, code, _): inscrite(id, code)
+        case let .inscrite(id, code, raison): if code != 200 { raisons[id] = raison }; inscrite(id, code)
         case let .entrant(s, l, n, nom): entrant(s, l, n, nom)
         case let .etat(s, x, code, _):
             if ignores.contains(s) { if x == .fini { ignores.remove(s) }; return }
@@ -418,7 +433,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
         let avant = etats[id], nom = donnees.ligne(id)?.nom
         reponds(id, code)
         guard let nom else { return }
-        if code == 200 { etats[id] = .prete; if avant != .prete { note("\(nom), connectée en \(donnees.ligne(id)?.chemin?.transport.rawValue ?? "SIP")") } } else if Self.codesFaux(code) { etats[id] = .refusee; note("\(nom), codes refusés") } else if connexions[id] == nil || avant == .prete { etats[id] = .panne(.now); note("\(nom), pas de réponse du serveur") }
+        if code == 200 { etats[id] = .prete; if avant != .prete { note("\(nom), connectée en \(donnees.ligne(id)?.chemin?.transport.rawValue ?? "SIP")") } } else if Self.codesFaux(code) { etats[id] = .refusee; note("\(nom), codes refusés") } else if code == Moteur.porteFermee { etats[id] = .barree; note("\(nom), connexion refusée : \(raisons[id] ?? "")") } else if connexions[id] == nil || avant == .prete { etats[id] = .panne(.now); note("\(nom), pas de réponse du serveur") }
     }
     private func entrant(_ s: Int32, _ id: UUID, _ n: String, _ nomReseau: String) {
         guard let l = donnees.ligne(id) else { moteur.raccroche(s, code: 480); return }

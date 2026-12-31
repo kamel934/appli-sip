@@ -5,7 +5,7 @@ import VisionKit
 /// Ajouter une ligne : coller, scanner ou taper ses codes. L’appli trouve le reste.
 struct Connexion: View {
     let premiere: Bool
-    private enum Etape { case accueil, main, essai, prete(Ligne, Int?), refusee, muette }
+    private enum Etape { case accueil, main, essai, prete(Ligne, Int?), refusee, barree, muette }
     @Environment(Telephone.self) private var tel
     @Environment(Donnees.self) private var donnees
     @Environment(Navigation.self) private var nav
@@ -33,6 +33,7 @@ struct Connexion: View {
                 case .essai: VStack(spacing: 16) { Spacer(); ProgressView().controlSize(.large); Text("Je cherche ta ligne").font(.title.bold()); Text("L’appli essaie chaque façon de se connecter.").multilineTextAlignment(.center); Spacer() }
                 case let .prete(l, d): prete(l, d)
                 case .refusee: corrige("Codes refusés", "Le mot de passe d’une ligne n’est souvent pas celui de ton espace client. Cherche « SIP » ou « téléphonie » sur le site de ton opérateur.", serveurTrouve: true)
+                case .barree: corrige("Connexion refusée", "Ton opérateur a refusé avant même de demander le mot de passe : tes codes ne sont sans doute pas en cause. Beaucoup de lignes fixes ne marchent que depuis la box de l’opérateur. Mets l’iPhone sur le Wi-Fi de la box elle-même, sans autre routeur ni VPN, puis réessaie.", serveurTrouve: true, quoi: ("Ta connexion internet", "Refusée"))
                 case .muette: corrige("Serveur introuvable", tel.reseau.ouvert ? "Aucun serveur n’a répondu. Vérifie son adresse. Certains opérateurs ne répondent que depuis leur propre réseau : essaie aussi en Wi-Fi chez toi." : "L’iPhone n’a pas internet.", serveurTrouve: false)
                 }
             }.padding(.horizontal, 20).padding(.bottom, 12)
@@ -95,15 +96,16 @@ struct Connexion: View {
             blanc("Ouvrir ma ligne") { if donnees.ligne(l.id)?.nom.trimmingCharacters(in: .whitespaces).isEmpty == true { donnees.change(l.id) { $0.nom = l.nom } }; tel.presente(); ferme() }.accessibilityIdentifier("ouvrir")
         }
     }
-    private func corrige(_ t: String, _ d: String, serveurTrouve: Bool) -> some View {
+    private func corrige(_ t: String, _ d: String, serveurTrouve: Bool, quoi: (String, String) = ("Identifiant et mot de passe", "Refusés")) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     titre(t)
-                    carte { dit("Serveur", serveurTrouve ? "Trouvé" : "Muet", coche: serveurTrouve); if serveurTrouve { trait; dit("Identifiant et mot de passe", "Refusés", coche: false) } }
+                    carte { dit("Serveur", serveurTrouve ? "Trouvé" : "Muet", coche: serveurTrouve); if serveurTrouve { trait; dit(quoi.0, quoi.1, coche: false) } }
                     Text("Corrige et réessaie").fontWeight(.semibold)
                     carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", $serveur); trait; champ("Domaine", $domaine, vide: "Comme le serveur") }
                     Text(d).font(.subheadline)
+                    if !tel.refus.isEmpty { Text(tel.refus.joined(separator: "\n")).font(.caption.monospaced()).opacity(0.75).textSelection(.enabled) }
                 }
             }.scrollIndicators(.hidden)
             blanc("Réessayer") { range(serveur) }
@@ -130,7 +132,7 @@ struct Connexion: View {
         travail = Task {
             let x = await tel.installe(c, nom: nom, icone: donnees.lignes.isEmpty ? .maison : .bureau, reglages: r)
             guard !Task.isCancelled else { return }
-            withAnimation { switch x { case let .reussie(l, d): etape = .prete(l, d); case .refusee: etape = .refusee; case .muette: etape = .muette } }
+            withAnimation { switch x { case let .reussie(l, d): etape = .prete(l, d); case .refusee: etape = .refusee; case .barree: etape = .barree; case .muette: etape = .muette } }
         }
     }
 

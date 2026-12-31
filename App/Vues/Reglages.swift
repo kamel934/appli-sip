@@ -49,7 +49,7 @@ struct Diagnostic: View {
     @State private var notifications = "Vérification…"
     var body: some View {
         List {
-            ForEach(tel.enPanne) { l in Section { VStack(alignment: .leading, spacing: 8) { Label("\(l.nom) ne marche pas", systemImage: "exclamationmark.triangle").fontWeight(.semibold).foregroundStyle(.red); Text(tel.etat(l.id) == .refusee ? "L’opérateur refuse ses codes." : "Son serveur ne répond pas.").font(.subheadline).foregroundStyle(.secondary); Button { nav.va(.ligne(l.id)) } label: { Text("Voir et réparer").fontWeight(.semibold).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large) } } }
+            ForEach(tel.enPanne) { l in Section { VStack(alignment: .leading, spacing: 8) { Label("\(l.nom) ne marche pas", systemImage: "exclamationmark.triangle").fontWeight(.semibold).foregroundStyle(.red); Text(tel.etat(l.id) == .refusee ? "L’opérateur refuse ses codes." : tel.etat(l.id) == .barree ? "L’opérateur la refuse sur ce réseau." : "Son serveur ne répond pas.").font(.subheadline).foregroundStyle(.secondary); Button { nav.va(.ligne(l.id)) } label: { Text("Voir et réparer").fontWeight(.semibold).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large) } } }
             Section("Maintenant") {
                 etat("Internet", tel.reseau.nom, tel.reseau.ouvert)
                 ForEach(donnees.lignes) { l in etat(l.nom, tel.etat(l.id).texte + (tel.etat(l.id) == .prete ? tel.delais[l.id].map { ", \($0) ms" } ?? "" : ""), tel.etat(l.id) == .prete) }

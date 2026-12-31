@@ -24,11 +24,11 @@ final class Parcours: XCTestCase {
     }
     private func journal(_ t: String, ligne: UInt = #line) { for _ in 0..<40 { if commande("journal").contains(t) { return }; usleep(150_000) }; XCTFail("Le faux opérateur n’a jamais vu « \(t) »\n\(commande("journal"))", line: ligne) }
 
-    private func connecte(_ mdp: String = "secret1") {
+    private func connecte(_ mdp: String = "secret1", serveur: String = "127.0.0.1:5070") {
         vois(app.buttons["a-la-main"]); app.buttons["a-la-main"].tap()
         vois(app.textFields["identifiant"]); app.textFields["identifiant"].tap(); app.textFields["identifiant"].typeText("1001")
         app.secureTextFields["mdp"].tap(); app.secureTextFields["mdp"].typeText(mdp)
-        app.textFields["serveur"].tap(); app.textFields["serveur"].typeText("127.0.0.1:5070")
+        app.textFields["serveur"].tap(); app.textFields["serveur"].typeText(serveur)
         app.buttons["continuer"].tap()
     }
     private func pret() { ouvre(); connecte(); dit("Ta ligne répond", 25); photo("ligne prête"); app.buttons["ouvrir"].tap(); vois(app.navigationBars["Appels"]) }
@@ -48,13 +48,16 @@ final class Parcours: XCTestCase {
         app.tabBars.buttons["Appels"].tap(); vois(app.staticTexts["Nadia Ferhat"]); photo("dans la liste")
         app.staticTexts["Nadia Ferhat"].tap(); vois(app.staticTexts["Rendez-vous mardi"]); photo("fiche")
     }
+    /// L’opérateur ne veut pas de cette connexion internet : ce ne sont pas les codes qu’il faut accuser.
+    func testBarree() { ouvre(); connecte("secret1", serveur: "127.0.0.1:5072"); dit("Connexion refusée", 40); photo("connexion refusée") }
+
     /// Des codes tapés un par un, chez un opérateur dont le domaine n’est pas le serveur et dont le nom d’utilisateur n’est pas l’adresse.
     func testDomaine() {
         ouvre(); vois(app.buttons["a-la-main"]); app.buttons["a-la-main"].tap()
         func tape(_ c: String, _ t: String) { let e = app.textFields[c]; vois(e, 10, c); e.tap(); e.typeText(t) }
         tape("identifiant", "NDI0199005206.ABC.THD@operateur.test")
         app.secureTextFields["mdp"].tap(); app.secureTextFields["mdp"].typeText("exemple123")
-        tape("serveur", "127.0.0.1:5999, 127.0.0.1:5070\n")
+        tape("serveur", "127.0.0.1:5999, localhost:5072\n")
         app.buttons["avance"].tap(); tape("domaine", "ims.operateur.test\n"); tape("numero", "+33199005206\n"); photo("tapée à la main")
         app.buttons["continuer"].tap(); dit("Ta ligne répond", 40); photo("ligne à la main")
     }

@@ -34,6 +34,11 @@ public enum Chemins {
         let h = e.hote.contains(":") ? "[\(e.hote)]" : e.hote
         return ["OPTIONS sip:\(h):\(e.port) SIP/2.0", "Via: SIP/2.0/\(e.transport.rawValue) \(local);rport;branch=z9hG4bK\(jeton)", "Max-Forwards: 70", "From: <sip:essai@\(h)>;tag=\(jeton)", "To: <sip:\(h)>", "Call-ID: \(jeton)", "CSeq: 1 OPTIONS", "Contact: <sip:essai@\(local)>", "Accept: application/sdp", "Content-Length: 0", "", ""].joined(separator: "\r\n")
     }
+    /// Certains opérateurs ignorent la question. Aucun n’ignore une inscription : celle-ci, sans adresse de retour, ne change rien chez eux.
+    public static func relance(_ e: Entree, local: String, jeton: String, identite: String) -> String {
+        let domaine = identite.split(separator: "@").last.map(String.init) ?? e.hote, h = domaine.contains(":") && !domaine.hasPrefix("[") ? "[\(domaine)]" : domaine
+        return ["REGISTER sip:\(h) SIP/2.0", "Via: SIP/2.0/\(e.transport.rawValue) \(local);rport;branch=z9hG4bKr\(jeton)", "Max-Forwards: 70", "From: <sip:\(identite)>;tag=r\(jeton)", "To: <sip:\(identite)>", "Call-ID: r\(jeton)", "CSeq: 1 REGISTER", "Content-Length: 0", "", ""].joined(separator: "\r\n")
+    }
     public static func estUneReponse(_ d: Data) -> Bool { d.starts(with: Data("SIP/2.0 ".utf8)) }
 }
 

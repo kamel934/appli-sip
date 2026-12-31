@@ -5,14 +5,14 @@ import Network
 
 /// Pose la même petite question à toutes les entrées possibles d’un opérateur, en même temps, et garde celles qui répondent. Bien plus rapide que d’attendre l’échec de chaque inscription.
 public enum Sonde {
-    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 4, sursis: Double = 0.7) async -> [(chemin: Chemin, delai: Double)] {
+    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, identite: String = "", attente: Double = 4, sursis: Double = 0.7) async -> [(chemin: Chemin, delai: Double)] {
         let prefixe = await prefixe()
         let r = await withTaskGroup(of: (Chemin, Double)?.self) { g in
             var enCours = 0
             for e in entrees {
                 // Une adresse écrite en chiffres n’a qu’une famille.
                 let v4seul = IPv4Address(e.hote) != nil, v6seul = IPv6Address(e.hote) != nil
-                for v6 in [false, true] where (adresses == .automatique || (adresses == .v6) == v6) && !(v6 && v4seul) && !(!v6 && v6seul) { enCours += 1; g.addTask { await essaie(e, v6: v6, prive: prive, attente: attente, prefixe: prefixe) } }
+                for v6 in [false, true] where (adresses == .automatique || (adresses == .v6) == v6) && !(v6 && v4seul) && !(!v6 && v6seul) { enCours += 1; g.addTask { await essaie(e, v6: v6, prive: prive, identite: identite, attente: attente, prefixe: prefixe) } }
             }
             var l: [(chemin: Chemin, delai: Double)] = []
             for await x in g {
@@ -47,7 +47,7 @@ public enum Sonde {
         func rends(_ v: T) { let k = verrou.withLock { let k = c; c = nil; return k }; k?.resume(returning: v) }
     }
 
-    private static func essaie(_ e: Entree, v6: Bool, prive: Bool, attente: Double, prefixe: Data?) async -> (Chemin, Double)? {
+    private static func essaie(_ e: Entree, v6: Bool, prive: Bool, identite: String, attente: Double, prefixe: Data?) async -> (Chemin, Double)? {
         guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: e.port)) else { return nil }
         let p: NWParameters
         switch e.transport {
@@ -74,14 +74,14 @@ public enum Sonde {
                     if case let .hostPort(h, n)? = k.currentPath?.localEndpoint { let t = "\(h)".split(separator: "%")[0]; local = (v6 ? "[\(t)]" : "\(t)") + ":\(n.rawValue)" }
                     if v6, let prefixe, case let .hostPort(.ipv6(a), _)? = k.currentPath?.remoteEndpoint { traduit = a.rawValue.prefix(12) == prefixe }
                     let debut = ContinuousClock.now, q = Data(Chemins.question(e, local: local, jeton: String(jeton)).utf8), traduite = traduit
-                    let envoie = { @Sendable in k.send(content: q, completion: .contentProcessed { _ in }) }
-                    envoie()
-                    // Un paquet UDP peut se perdre.
-                    if e.transport == .udp { file.asyncAfter(deadline: .now() + 0.7, execute: envoie) }
+                    k.send(content: q, completion: .contentProcessed { _ in })
+                    // Un paquet UDP peut se perdre, et la question rester sans réponse.
+                    let suite = identite.isEmpty ? q : Data(Chemins.relance(e, local: local, jeton: String(jeton), identite: identite).utf8)
+                    if e.transport == .udp || !identite.isEmpty { file.asyncAfter(deadline: .now() + 0.7) { k.send(content: suite, completion: .contentProcessed { _ in }) } }
                     k.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, erreur in
                         let s = debut.duration(to: .now)
                         guard let d, Chemins.estUneReponse(d) else { dis("pas de réponse lisible, \(d?.count ?? 0) octets, \(erreur.map { "\($0)" } ?? "sans erreur")"); return u.rends(nil) }
-                        u.rends((Chemin(hote: e.hote, port: e.port, transport: e.transport, v6: v6, traduit: traduite), Double(s.components.seconds) * 1000 + Double(s.components.attoseconds) / 1e15))
+                        u.rends((Chemin(hote: e.hote, port: e.port, transport: e.transport, v6: v6, traduit: traduite), max(1, Double(s.components.seconds) * 1000 + Double(s.components.attoseconds) / 1e15 - (String(decoding: d, as: UTF8.self).contains("1 REGISTER") ? 700 : 0))))
                     }
                 case let .failed(x), let .waiting(x): dis("\(x)"); u.rends(nil)
                 case .cancelled: u.rends(nil)

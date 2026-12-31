@@ -76,11 +76,11 @@ struct Carre: View {
 
 struct Voyant: View {
     let etat: EtatLigne
-    var couleur: Color { switch etat { case .prete: .green; case .connexion: .orange; case .coupee: .gray; case .refusee, .panne: .red } }
+    var couleur: Color { switch etat { case .prete: .green; case .connexion: .orange; case .coupee: .gray; case .refusee, .barree, .panne: .red } }
     var body: some View { Circle().fill(couleur).frame(width: 8, height: 8).accessibilityHidden(true) }
 }
 extension EtatLigne {
-    var texte: String { switch self { case .prete: "Prête"; case .connexion: "Connexion…"; case .coupee: "En pause"; case .refusee: "Codes refusés"; case .panne: "Hors ligne" } }
+    var texte: String { switch self { case .prete: "Prête"; case .connexion: "Connexion…"; case .coupee: "En pause"; case .refusee: "Codes refusés"; case .barree: "Connexion refusée"; case .panne: "Hors ligne" } }
 }
 
 func quand(_ d: Date) -> String {
