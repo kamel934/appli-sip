@@ -45,6 +45,7 @@ function sdp(d, offre, sens = 'sendrecv') {
 }
 const TEXTE = ['Content-Type: application/sdp'], contact = v => `Contact: <sip:operateur@${v.v6 ? '[::1]' : HOTE}:${v.local}${v.nom === 'udp' ? '' : ';transport=' + v.nom}>`;
 
+const INTERNE = 'Contact: <sip:interne-7@pcgw-1.interne.operateur.invalid:5062;x-afi=105>';
 const ou = v => v.v6 ? 'IP6 ::1' : 'IP4 ' + HOTE;
 
 // ---------- Ce que l'opérateur demande lui-même dans un appel en cours.
@@ -90,12 +91,22 @@ async function recoit(texte, voie) {
       repond(q, voie, 100, 'Trying'); note('appel', { de: compte, vers: numero, masque: prive, codecs: [...q.corps.matchAll(/a=rtpmap:\d+ ([^/\r\n]+)/g)].map(m => m[1]) });
       const non = { '0199000002': [486, 'Busy Here'], '0199000003': [403, 'Forbidden'], '0199000004': [404, 'Not Found'], '0199000006': [404, 'Not Found'] }[numero];
       if (non) return setTimeout(() => repond(q, voie, ...non), 150);
-      const n = dialogues[id] = { id, numero, voie, q, moi: '', lui: q.e.from[0], cible: adresse(q.e.contact[0]) }; n.port = await voix(n);
+      // Comme les grands réseaux : il attend un accusé de réception avant de faire sonner, et donne une adresse de retour que lui seul connaît.
+      const interne = numero === '0199000007', annonce = numero === '0199000008', ici = interne ? INTERNE : contact(voie);
+      const n = dialogues[id] = { id, numero, voie, q, ici, moi: '', lui: q.e.from[0], cible: adresse(q.e.contact[0]) }; n.port = await voix(n);
+      if (interne || annonce) {
+        n.moi = q.e.to[0] + ';tag=' + (q.tag ||= jeton()); note('en cours', { numero }); repond(q, voie, 183, 'Session Progress', [...(interne ? ['Require: 100rel', 'RSeq: 1'] : []), ...TEXTE, ici], sdp(n, q.corps));
+        setTimeout(() => { if (dialogues[id] !== n || n.accuse) return; note('abandon', { numero }); repond(q, voie, ...(interne ? [500, 'Server Internal Error'] : [480, 'Temporarily Unavailable'])); finit(n); }, 5000); return;
+      }
       setTimeout(() => { if (dialogues[id] !== n) return; n.moi = q.e.to[0] + ';tag=' + (q.tag ||= jeton()); repond(q, voie, 180, 'Ringing', [contact(voie)]); }, 100);
       if (numero !== '0199000005') setTimeout(() => { if (dialogues[id] !== n) return; n.decroche = true; repond(q, voie, 200, 'OK', [...TEXTE, contact(voie)], sdp(n, q.corps)); note('décroché', { numero, codec: n.codec }); if (numero.startsWith('*')) setTimeout(() => dialogues[id] && (demande(n, 'BYE'), finit(n)), 600); }, 700);
       return;
     }
-    case 'ACK': return;
+    case 'PRACK': {
+      repond(q, voie, 200, 'OK'); if (!d || d.accuse) return; d.accuse = true; note('accusé', { numero: d.numero });
+      repond(d.q, voie, 180, 'Ringing', [d.ici]); setTimeout(() => { if (dialogues[id] !== d) return; d.decroche = true; repond(d.q, voie, 200, 'OK', [d.ici]); note('décroché', { numero: d.numero, codec: d.codec }); }, 1500); return;
+    }
+    case 'ACK': if (d && !d.confirme) { d.confirme = true; note('confirmé', { numero: d.numero }); } return;
     case 'CANCEL': repond(q, voie, 200, 'OK'); if (d && !d.decroche) { repond(d.q, voie, 487, 'Request Terminated'); note('annulé', { numero: d.numero }); finit(d); } return;
     case 'BYE': repond(q, voie, 200, 'OK'); if (d) finit(d); return;
     case 'INFO': repond(q, voie, 200, 'OK'); note('touche', { appel: d?.numero, touche: (/Signal\s*=\s*(\S)/.exec(q.corps) || [, q.corps.trim()])[1], par: 'info' }); return;

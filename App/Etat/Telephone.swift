@@ -26,6 +26,8 @@ enum EtatLigne: Equatable { case connexion, prete, refusee, barree, coupee, pann
     @ObservationIgnored var format = FormatNumero.automatique
     @ObservationIgnored var premierEchec: Int?
     @ObservationIgnored var parMoi = false
+    /// L’opérateur envoie du son avant que la personne décroche : sa tonalité, ou une annonce.
+    @ObservationIgnored var voixAvance = false
     @ObservationIgnored var bandes: [String] = []
     init(numero: String, nom: String, ligne: UUID, sortant: Bool) { self.numero = numero; self.nom = nom; self.ligne = ligne; self.sortant = sortant; phase = sortant ? .prepare : .entrant }
     var vivant: Bool { if case .fini = phase { false } else { true } }
@@ -308,7 +310,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     }
     private func lance(_ a: EnCours) {
         guard let l = donnees.ligne(a.ligne) else { return }
-        a.phase = .cherche
+        a.phase = .cherche; a.voixAvance = false
         let n = Numeros.compose(a.numero, format: a.format, pays: l.reglages.pays, sortie: l.reglages.sortie)
         lancements += 1
         Task {
@@ -440,16 +442,16 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
         switch e {
         case let .inscrite(id, code, raison): if code != 200 { raisons[id] = raison }; inscrite(id, code)
         case let .entrant(s, l, n, nom): entrant(s, l, n, nom)
-        case let .etat(s, x, code, _):
+        case let .etat(s, x, code, dit):
             if ignores.contains(s) { if x == .fini { ignores.remove(s) }; return }
             if codes[s] != nil { if x == .parle || x == .fini { codes.removeValue(forKey: s)?.resume(returning: x == .parle); if x == .parle { ignores.insert(s); Task { try? await Task.sleep(for: .seconds(2)); moteur.raccroche(s) } } }; return }
             guard let a = appels.first(where: { $0.sip == s && $0.vivant }) else { if lancements > 0 { orphelins[s, default: []].append(e) }; return }
+            if a.sortant, code > 0, x == .sonne || (x == .fini && a.depuis == nil) { note("Appel, l’opérateur répond : \(code) \(dit)") }
             etat(a, x, code)
         case let .voix(s, distante, codec, chiffree):
             guard let a = appels.first(where: { $0.sip == s && $0.vivant }) else { if lancements > 0 { orphelins[s, default: []].append(e) }; return }
             a.attenteDistante = distante; a.codec = codec ?? a.codec; a.chiffree = chiffree
-            // L’opérateur envoie déjà sa propre tonalité.
-            if a.sortant, a.depuis == nil { moteur.tonalite(nil) }
+            if a.sortant, a.depuis == nil, !a.voixAvance { a.voixAvance = true; moteur.tonalite(nil); if a.phase == .sonne { accompagne(a) } }
         case let .transfert(s, code, fini):
             guard fini, let a = appels.first(where: { $0.sip == s && $0.vivant }) else { return }
             if code / 100 == 2 { info = "Appel transféré."; for x in appels where x.vivant && (x === a || x === autre) { raccroche(x) } } else { info = "Transfert refusé : \(Echec(code: code).titre.lowercased())." }
@@ -485,7 +487,9 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     private func etat(_ a: EnCours, _ x: EtatSIP, _ code: Int) {
         switch x {
         case .cherche: break
-        case .sonne: if a.depuis == nil { a.phase = .sonne; apprends(a); moteur.tonalite(Sons.retour) }
+        case .sonne:
+            // Seul 180 dit que le téléphone d’en face sonne. Avant, l’opérateur cherche encore, ou parle : surtout ne pas couvrir son annonce.
+            if a.depuis == nil, a.phase != .sonne, code == 180 { a.phase = .sonne; apprends(a); accompagne(a) }
         case .parle:
             guard a.depuis == nil else { return }
             moteur.tonalite(nil); a.depuis = .now; a.phase = .parle; apprends(a)
@@ -497,6 +501,20 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
             let rate = a.sortant && a.depuis == nil && !a.parMoi && code >= 300
             systeme.fini(a.id, a.depuis != nil ? .remoteEnded : rate ? .failed : a.sortant ? .remoteEnded : .unanswered)
             termine(a, rate ? Echec(code: a.premierEchec ?? code) : nil)
+        }
+    }
+    /// Ça sonne en face. L’appli joue la tonalité, sauf tant que l’opérateur envoie la sienne.
+    private func accompagne(_ a: EnCours) {
+        guard a.voixAvance, let s = a.sip else { moteur.tonalite(Sons.retour); return }
+        Task {
+            var avant = await moteur.paquetsRecus(s), joue = false
+            while a.phase == .sonne {
+                try? await Task.sleep(for: .seconds(1))
+                let n = await moteur.paquetsRecus(s), muet = n == avant
+                avant = n
+                guard a.phase == .sonne else { return }
+                if muet != joue { joue = muet; moteur.tonalite(muet ? Sons.retour : nil) }
+            }
         }
     }
     private func apprends(_ a: EnCours) { if a.premierEchec != nil { let f = a.format; donnees.change(a.ligne) { $0.formatAppris = f } } }

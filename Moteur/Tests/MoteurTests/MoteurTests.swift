@@ -113,6 +113,15 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
         let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Chemin(hote: "127.0.0.1", port: 5071, transport: .tls, v6: false), motDePasse: "secret1"))
         #expect(try await o.inscrite(l.id, 20) >= 400); m.retire(l.id)
     }
+    /// L’opérateur ne fait sonner qu’après un accusé de réception, et donne une adresse de retour introuvable.
+    @Test func adresseDeRetourInterne() async throws {
+        try await avec(ligne()) { id in
+            let a = try await m.appelle(id, "0199000007", codecs: Codec.habituels, masque: false)
+            _ = try await o.etat(a, .parle)
+            #expect(try await journal("\"accusé\"")); #expect(try await journal("\"confirmé\"")); #expect(await m.paquetsRecus(a) > 0)
+            m.raccroche(a); _ = try await o.etat(a, .fini); #expect(try await journal("\"fin\""))
+        }
+    }
     @Test func unAppelComplet() async throws {
         try await avec(ligne()) { id in
             let a = try await m.appelle(id, "0199000001", codecs: Codec.habituels, masque: false)

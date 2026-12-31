@@ -136,6 +136,10 @@ import Testing
 }
 
 @Suite struct LesChemins {
+    @Test func adresseInterne() {
+        for (h, s) in [("pcgw-1.interne.test", "203.0.113.5"), ("10.1.2.3", "203.0.113.5"), ("100.70.0.1", "203.0.113.5"), ("[fd00::1]", "2001:db8::1")] { #expect(Chemins.adresseInterne(h, source: s), "\(h)") }
+        for (h, s) in [("203.0.113.5", "203.0.113.5"), ("203.0.113.9", "203.0.113.5"), ("192.168.1.9", "192.168.1.2"), ("127.0.0.1", "127.0.0.1"), ("[2001:db8::2]", "2001:db8::1")] { #expect(!Chemins.adresseInterne(h, source: s), "\(h)") }
+    }
     @Test func unDelaiParServeur() {
         #expect(Chemins.serveurs(Chemins.entrees(serveurs: ["un.test:5062", "deux.test:5062"], domaine: "", transport: nil)).map(\.nom) == ["un.test", "deux.test"])
         #expect(Chemins.serveurs(Chemins.entrees(serveurs: ["un.test:5060", "un.test:5070"], domaine: "", transport: nil)).map(\.nom) == ["un.test:5060", "un.test:5070"])

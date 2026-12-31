@@ -67,6 +67,11 @@ final class Parcours: XCTestCase {
         app.buttons["avance"].tap(); tape("domaine", "ims.operateur.test\n"); tape("numero", "+33199005206\n"); photo("tapée à la main")
         app.buttons["continuer"].tap(); photo("recherche des serveurs"); dit("Ta ligne répond", 40); dit("Pas de réponse"); vois(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ ms")).firstMatch, 5, "un délai"); photo("ligne à la main")
     }
+    /// « Ça sonne » seulement quand le téléphone d’en face sonne vraiment.
+    func testSonnerie() {
+        pret(); compose("0199000008"); journal("en cours"); sleep(2); XCTAssertFalse(app.staticTexts["Ça sonne"].exists); photo("annonce de l’opérateur"); dit("Pas de réponse", 15); app.buttons["fermer"].tap()
+        compose("0199000007"); journal("accusé"); dit("0:0", 15); journal("confirmé"); app.buttons["raccrocher"].tap(); journal("\"fin\"")
+    }
     func testOccupe() { pret(); compose("0199000002"); dit("Occupé", 12); photo("occupé"); app.buttons["fermer"].tap(); app.tabBars.buttons["Appels"].tap(); dit("Occupé") }
     /// L’opérateur refuse 0199000006 et accepte +33199000006 : l’appli doit le trouver seule.
     func testFormatAppris() { pret(); compose("0199000006"); dit("0:0", 15); app.buttons["raccrocher"].tap() }

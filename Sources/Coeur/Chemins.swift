@@ -36,6 +36,20 @@ public enum Chemins {
         return m.count == 2 ? (String(m[0]), Int(m[1])) : (h, nil)
     }
 
+    /// Vrai pour une adresse de retour que seul le réseau de l’opérateur connaît : un nom interne, ou une adresse privée alors qu’il nous parle depuis internet. `source` est l’adresse, en chiffres, d’où vient vraiment son message.
+    public static func adresseInterne(_ hote: String, source: String) -> Bool {
+        let h = hote.trimmingCharacters(in: ["[", "]"])
+        guard h != source else { return false }
+        guard h.contains(":") || h.allSatisfy({ $0.isNumber || $0 == "." }) else { return true }
+        return privee(h) && !privee(source)
+    }
+    private static func privee(_ a: String) -> Bool {
+        if a.contains(":") { let b = a.lowercased(); return b == "::1" || ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { b.hasPrefix($0) } }
+        let n = a.split(separator: ".").compactMap { Int($0) }
+        guard n.count == 4 else { return false }
+        return n[0] == 10 || n[0] == 127 || (n[0], n[1]) == (192, 168) || (n[0], n[1]) == (169, 254) || (n[0] == 172 && (16...31).contains(n[1])) || (n[0] == 100 && (64...127).contains(n[1]))
+    }
+
     /// Un serveur par ligne à l’écran. Son port n’est écrit que s’il faut distinguer deux entrées du même nom.
     public static func serveurs(_ e: [Entree]) -> [DelaiServeur] {
         var vus: Set<String> = []

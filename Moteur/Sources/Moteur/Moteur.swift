@@ -91,6 +91,7 @@ public final class Moteur: @unchecked Sendable {
                     }
                 }
             }
+            AdresseInterne.installe()
             try verifie(pjsua_start(), "Lancement")
             // Pas de micro tant qu’iOS n’a pas donné la parole à l’appli.
             pjsua_set_null_snd_dev()
@@ -364,6 +365,10 @@ public final class Moteur: @unchecked Sendable {
     }
     public func cesseDEnregistrer(_ a: Int32) async { try? await sur { [self] in if let b = bandes.removeValue(forKey: a) { pjsua_recorder_destroy(b) }; arrete("annonce") } }
 
+    /// Ce qui est déjà arrivé dans l’oreille, même avant que la personne décroche.
+    public func paquetsRecus(_ a: Int32) async -> Int {
+        (try? await sur { var s = pjsua_stream_stat(); return pjsua_call_get_stream_stat(a, 0, &s) == 0 ? Int(s.rtcp.rx.pkt) : 0 }) ?? 0
+    }
     public func qualite(_ a: Int32) async -> Qualite? {
         try? await sur {
             var s = pjsua_stream_stat()
