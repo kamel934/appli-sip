@@ -94,7 +94,7 @@ jobs:
           A=app.lignesip.iphone; xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/Ligne.app
           for p in microphone contacts camera; do xcrun simctl privacy $UDID grant $p $A || true; done
           mkdir -p photos; i=0
-          for e in normal: normal:contacts normal:clavier normal:fiche normal:chercher normal:reglages normal:lignes normal:ligne normal:avance panne:diagnostic panne: reseau: sombre: sombre:fiche appel: deux: entrant: occupe: vide:; do
+          for e in normal: normal:contacts normal:clavier normal:colle normal:fiche normal:chercher normal:reglages normal:lignes normal:ligne normal:avance panne:diagnostic panne: reseau: sombre: sombre:fiche appel: deux: entrant: occupe: vide:; do
             i=$((i+1)); d=${e%%:*}; p=${e#*:}
             SIMCTL_CHILD_DEMO=$d SIMCTL_CHILD_PAGE=$p SIMCTL_CHILD_SANS_SYSTEME=1 xcrun simctl launch --terminate-running-process $UDID $A > /dev/null || echo "ne s’ouvre pas : $e"
             sleep $([ $i = 1 ] && echo 8 || echo 3)

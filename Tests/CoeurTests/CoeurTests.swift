@@ -136,6 +136,12 @@ import Testing
 }
 
 @Suite struct LesChemins {
+    @Test func unDelaiParServeur() {
+        #expect(Chemins.serveurs(Chemins.entrees(serveurs: ["un.test:5062", "deux.test:5062"], domaine: "", transport: nil)).map(\.nom) == ["un.test", "deux.test"])
+        #expect(Chemins.serveurs(Chemins.entrees(serveurs: ["un.test:5060", "un.test:5070"], domaine: "", transport: nil)).map(\.nom) == ["un.test:5060", "un.test:5070"])
+        var s = DelaiServeur(nom: "un.test"); s.note(38.4); s.note(51); #expect(s.delai == 38)
+        #expect(s.est(Chemin(hote: "un.test", port: 5062, transport: .udp, v6: true))); #expect(!s.est(Chemin(hote: "deux.test", port: 5062, transport: .udp, v6: false))); #expect(!s.est(nil))
+    }
     @Test func entrees() {
         #expect(Chemins.entrees(serveurs: [], domaine: "sip.example.com", transport: nil).map(\.port) == [5061, 5060, 5060])
         #expect(Chemins.entrees(serveurs: ["a.test:5062"], domaine: "x", transport: .udp) == [Entree(hote: "a.test", port: 5062, transport: .udp)])

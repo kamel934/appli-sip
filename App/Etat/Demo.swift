@@ -37,7 +37,7 @@ enum Demo {
         case "occupe": [appel("0261910855", m, 0) { $0.depuis = nil; $0.phase = .fini(.occupe) }]
         default: []
         }
-        t.montre(appels, etats: [m.id: .prete, b.id: .prete, at.id: .panne(j(0, 0.3))], messages: [m.id: 2], delais: [m.id: 14, b.id: 22])
+        t.montre(appels, etats: [m.id: .prete, b.id: .prete, at.id: .panne(j(0, 0.3))], messages: [m.id: 2], delais: [m.id: 14, b.id: 22], serveurs: [b.id: [DelaiServeur(nom: "pro.example.com", delai: 22), DelaiServeur(nom: "lyon.example.com", delai: 38), DelaiServeur(nom: "secours.example.com", muet: true)]])
         return t
     }
     /// « PAGE » ouvre directement un écran.
@@ -45,6 +45,7 @@ enum Demo {
         let id = { (n: Int) in nav.lignesDemo[n] }
         switch ProcessInfo.processInfo.environment["PAGE"] {
         case "contacts": nav.onglet = .contacts
+        case "colle": nav.onglet = .clavier
         case "clavier": nav.onglet = .clavier; nav.tape = "62"
         case "fiche": nav.va(.fiche("0465712036"))
         case "reglages": nav.va(.reglages)

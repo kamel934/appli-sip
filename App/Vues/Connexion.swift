@@ -30,7 +30,7 @@ struct Connexion: View {
                 switch etape {
                 case .accueil: accueil
                 case .main: main
-                case .essai: VStack(spacing: 16) { Spacer(); ProgressView().controlSize(.large); Text("Je cherche ta ligne").font(.title.bold()); Text("L’appli essaie chaque façon de se connecter.").multilineTextAlignment(.center); Spacer() }
+                case .essai: VStack(spacing: 16) { Spacer(); ProgressView().controlSize(.large); Text("Je cherche ta ligne").font(.title.bold()); Text("L’appli essaie chaque façon de se connecter.").multilineTextAlignment(.center); if tel.essayes.count > 1 { delais(tel.essayes).padding(.top, 14) }; Spacer() }
                 case let .prete(l, d): prete(l, d)
                 case .refusee: corrige("Codes refusés", "Le mot de passe d’une ligne n’est souvent pas celui de ton espace client. Cherche « SIP » ou « téléphonie » sur le site de ton opérateur.", serveurTrouve: true)
                 case .barree: corrige("Connexion refusée", "Ton opérateur a refusé avant même de demander le mot de passe : tes codes ne sont sans doute pas en cause. Beaucoup de lignes fixes ne marchent que depuis la box de l’opérateur. Mets l’iPhone sur le Wi-Fi de la box elle-même, sans autre routeur ni VPN, puis réessaie.", serveurTrouve: true, quoi: ("Ta connexion internet", "Refusée"))
@@ -86,13 +86,16 @@ struct Connexion: View {
         }
     }
     private func prete(_ l: Ligne, _ d: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let plusieurs = tel.serveurs[l.id] ?? []
+        return VStack(alignment: .leading, spacing: 16) {
+            ScrollView { VStack(alignment: .leading, spacing: 16) {
             titre("Ta ligne répond")
             carte { HStack { Text("Nom"); TextField("Nom", text: Binding { donnees.ligne(l.id)?.nom ?? l.nom } set: { v in donnees.change(l.id) { $0.nom = v } }).multilineTextAlignment(.trailing).fontWeight(.semibold).accessibilityIdentifier("nom-ligne") }; trait; HStack { Text("Icône"); Spacer(); Picker("Icône", selection: Binding { donnees.ligne(l.id)?.icone ?? l.icone } set: { v in donnees.change(l.id) { $0.icone = v } }) { ForEach(Icone.allCases, id: \.self) { Image(systemName: $0.rawValue).tag($0) } }.pickerStyle(.segmented).frame(width: 190) }; trait; dit("Numéro", l.affiche); trait; dit("Serveur", l.chemin?.hote ?? l.domaine) }
             Text("Réglée toute seule").fontWeight(.semibold)
-            carte { dit("Codes", "Acceptés", coche: true); trait; dit("Connexion", l.chemin?.transport == .tls ? "Chiffrée" : l.chemin?.transport.rawValue ?? "SIP", coche: true); if let d { trait; dit("Délai", "\(d) ms", coche: true) } }
+            carte { dit("Codes", "Acceptés", coche: true); trait; dit("Connexion", l.chemin?.transport == .tls ? "Chiffrée" : l.chemin?.transport.rawValue ?? "SIP", coche: true); if let d, plusieurs.count < 2 { trait; dit("Délai", "\(d) ms", coche: true) } }
+            if plusieurs.count > 1 { Text("Délai de chaque serveur").fontWeight(.semibold); delais(plusieurs, l.chemin) }
             if l.chemin?.transport != .tls { Text("Ton opérateur ne chiffre pas cette ligne, comme pour la plupart des lignes fixes.").font(.subheadline) }
-            Spacer()
+            } }.scrollIndicators(.hidden)
             blanc("Ouvrir ma ligne") { if donnees.ligne(l.id)?.nom.trimmingCharacters(in: .whitespaces).isEmpty == true { donnees.change(l.id) { $0.nom = l.nom } }; tel.presente(); ferme() }.accessibilityIdentifier("ouvrir")
         }
     }
@@ -102,6 +105,7 @@ struct Connexion: View {
                 VStack(alignment: .leading, spacing: 16) {
                     titre(t)
                     carte { dit("Serveur", serveurTrouve ? "Trouvé" : "Muet", coche: serveurTrouve); if serveurTrouve { trait; dit(quoi.0, quoi.1, coche: false) } }
+                    if tel.essayes.count > 1 { delais(tel.essayes) }
                     Text("Corrige et réessaie").fontWeight(.semibold)
                     carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", $serveur); trait; champ("Domaine", $domaine, vide: "Comme le serveur") }
                     Text(d).font(.subheadline)
@@ -138,6 +142,7 @@ struct Connexion: View {
 
     private func titre(_ t: String) -> some View { Text(t).font(.largeTitle.bold()).frame(maxWidth: .infinity).padding(.vertical, 8) }
     private func carte(@ViewBuilder _ v: () -> some View) -> some View { VStack(alignment: .leading, spacing: 13, content: v).padding(18).glassEffect(.regular, in: .rect(cornerRadius: 28)) }
+    private func delais(_ l: [DelaiServeur], _ c: Chemin? = nil) -> some View { carte { ForEach(l) { s in if s.id != l.first?.id { trait }; RangServeur(s: s, choisi: s.est(c)) } } }
     private var trait: some View { Rectangle().fill(.white.opacity(0.18)).frame(height: 0.5) }
     private func champ(_ t: String, _ b: Binding<String>, vide: String = "", id: String = "") -> some View { HStack { Text(t).layoutPriority(1); TextField(vide, text: b).multilineTextAlignment(.trailing).fontWeight(.semibold).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier(id) } }
     private func dit(_ t: String, _ v: String, coche: Bool? = nil) -> some View { HStack { Text(t); Spacer(); Text(v).fontWeight(.semibold).lineLimit(1); if let coche { Image(systemName: coche ? "checkmark.circle.fill" : "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(coche ? Color.vertAppel : .white, coche ? .white : .red).font(.title3) } } }

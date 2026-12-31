@@ -8,6 +8,19 @@ public struct Entree: Hashable, Sendable {
     public init(hote: String, port: Int, transport: Transport) { self.hote = hote; self.port = port; self.transport = transport }
 }
 
+/// Le temps de réponse d’un serveur de l’opérateur, en millisecondes.
+public struct DelaiServeur: Hashable, Sendable, Identifiable {
+    public let nom: String
+    public var delai: Int?
+    /// Vrai quand on a cessé de l’attendre.
+    public var muet = false
+    public var id: String { nom }
+    public init(nom: String, delai: Int? = nil, muet: Bool = false) { self.nom = nom; self.delai = delai; self.muet = muet }
+    /// Garde le plus rapide : un même serveur a souvent plusieurs entrées.
+    public mutating func note(_ d: Double) { delai = min(delai ?? .max, Int(d.rounded())); muet = false }
+    public func est(_ c: Chemin?) -> Bool { c.map { nom == $0.hote || nom == "\($0.hote):\($0.port)" } ?? false }
+}
+
 public enum Chemins {
     /// Ce qu’il faut sonder. Le chiffrement d’abord, puis UDP : chez certains opérateurs, TCP répond mais les appels reçus n’arrivent jamais.
     public static func entrees(serveurs: [String], domaine: String, transport: Transport?) -> [Entree] {
@@ -21,6 +34,16 @@ public enum Chemins {
         if h.hasPrefix("["), let f = h.firstIndex(of: "]") { return (String(h[h.index(after: h.startIndex)..<f]), Int(h[h.index(after: f)...].dropFirst())) }
         let m = h.split(separator: ":")
         return m.count == 2 ? (String(m[0]), Int(m[1])) : (h, nil)
+    }
+
+    /// Un serveur par ligne à l’écran. Son port n’est écrit que s’il faut distinguer deux entrées du même nom.
+    public static func serveurs(_ e: [Entree]) -> [DelaiServeur] {
+        var vus: Set<String> = []
+        return e.map { nom($0.hote, $0.port, parmi: e) }.filter { vus.insert($0).inserted }.map { DelaiServeur(nom: $0) }
+    }
+    public static func nom(_ hote: String, _ port: Int, parmi e: [Entree]) -> String {
+        let plusieurs = Dictionary(grouping: e.filter { $0.hote == hote }, by: \.transport).values.contains { Set($0.map(\.port)).count > 1 }
+        return plusieurs ? "\(hote):\(port)" : hote
     }
 
     /// Les réponses obtenues, de la meilleure à la moins bonne.

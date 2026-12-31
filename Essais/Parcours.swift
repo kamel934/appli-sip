@@ -65,7 +65,7 @@ final class Parcours: XCTestCase {
         ecris(app.secureTextFields["mdp"], "exemple123")
         tape("serveur", "127.0.0.1:5999, localhost:5072\n")
         app.buttons["avance"].tap(); tape("domaine", "ims.operateur.test\n"); tape("numero", "+33199005206\n"); photo("tapée à la main")
-        app.buttons["continuer"].tap(); dit("Ta ligne répond", 40); photo("ligne à la main")
+        app.buttons["continuer"].tap(); photo("recherche des serveurs"); dit("Ta ligne répond", 40); dit("Pas de réponse"); vois(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ ms")).firstMatch, 5, "un délai"); photo("ligne à la main")
     }
     func testOccupe() { pret(); compose("0199000002"); dit("Occupé", 12); photo("occupé"); app.buttons["fermer"].tap(); app.tabBars.buttons["Appels"].tap(); dit("Occupé") }
     /// L’opérateur refuse 0199000006 et accepte +33199000006 : l’appli doit le trouver seule.

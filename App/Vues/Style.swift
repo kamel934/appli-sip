@@ -89,3 +89,16 @@ func quand(_ d: Date) -> String {
     if let n = c.dateComponents([.day], from: d, to: .now).day, n >= 0, n < 6 { return d.formatted(.dateTime.weekday(.wide)).capitalized }
     return d.formatted(.dateTime.day().month(.abbreviated))
 }
+
+/// Un serveur de l’opérateur et son délai.
+struct RangServeur: View {
+    let s: DelaiServeur, choisi: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(s.nom).lineLimit(1).truncationMode(.middle)
+            if choisi { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.vertAppel).accessibilityLabel("Utilisé") }
+            Spacer(minLength: 8)
+            if let d = s.delai { Text("\(d) ms").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()) } else if s.muet { Text(choisi ? "Connecté" : "Pas de réponse").opacity(0.7) } else { ProgressView().controlSize(.small) }
+        }.animation(.default, value: s)
+    }
+}

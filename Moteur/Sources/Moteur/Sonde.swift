@@ -5,7 +5,7 @@ import Network
 
 /// Pose la même petite question à toutes les entrées possibles d’un opérateur, en même temps, et garde celles qui répondent. Bien plus rapide que d’attendre l’échec de chaque inscription.
 public enum Sonde {
-    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, identite: String = "", attente: Double = 4, sursis: Double = 0.7) async -> [(chemin: Chemin, delai: Double)] {
+    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, identite: String = "", attente: Double = 4, sursis: Double = 0.7, suivi: (@Sendable (Chemin, Double) -> Void)? = nil) async -> [(chemin: Chemin, delai: Double)] {
         let prefixe = await prefixe()
         let r = await withTaskGroup(of: (Chemin, Double)?.self) { g in
             var enCours = 0
@@ -21,7 +21,7 @@ public enum Sonde {
                 enCours -= 1
                 if let x {
                     if l.isEmpty { g.addTask { try? await Task.sleep(for: .seconds(sursis)); return (x.0, -1) } }
-                    l.append((x.0, x.1))
+                    l.append((x.0, x.1)); suivi?(x.0, x.1)
                 }
                 if enCours == 0 { break }
             }
@@ -55,9 +55,6 @@ public enum Sonde {
         case .tcp: p = .tcp
         case .tls:
             let o = NWProtocolTLS.Options()
-            // iOS garderait cette connexion en mémoire pour abréger la suivante, celle de PJSIP, qui ne le supporte pas et échouerait.
-            sec_protocol_options_set_tls_resumption_enabled(o.securityProtocolOptions, false)
-            sec_protocol_options_set_tls_tickets_enabled(o.securityProtocolOptions, false)
             if prive { sec_protocol_options_set_verify_block(o.securityProtocolOptions, { _, _, fin in fin(true) }, .global()) }
             p = NWParameters(tls: o)
         }

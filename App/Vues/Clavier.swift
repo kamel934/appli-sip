@@ -24,15 +24,21 @@ struct Clavier: View {
             Text(Numeros.enTapant(t).isEmpty ? " " : Numeros.enTapant(t)).font(.system(size: 34, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 24).accessibilityIdentifier("tape")
                 .contextMenu { Button("Copier", systemImage: "doc.on.doc") { UIPasteboard.general.string = t }; PasteButton(payloadType: String.self) { l in colle(l.first ?? "") } }
             HStack {
-                if let exact { Text(exact.nom).foregroundStyle(.secondary) } else if t.count > 5, trouves.isEmpty { Button("Ajouter aux contacts") { nouveau = true } } else if t.isEmpty { PasteButton(payloadType: String.self) { l in colle(l.first ?? "") }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(.gray).controlSize(.small) }
+                if let exact { Text(exact.nom).foregroundStyle(.secondary) } else if t.count > 5, trouves.isEmpty { Button("Ajouter aux contacts") { nouveau = true } }
             }.font(.subheadline).frame(height: 30).padding(.bottom, 6)
-            Pave { c in Son.touche(c); nav.tape.append(c) } long: { c in if c == "0" { nav.tape.append("+") } else if c == "1", nav.tape.isEmpty, let l = donnees.defaut, !l.messagerie.isEmpty { tel.appelle(l.messagerie, nom: "Messagerie", ligne: l.id) } }
-            HStack {
-                choixDeLigne.frame(width: 84)
-                Button { appelle() } label: { Image(systemName: "phone.fill").font(.system(size: 30)).foregroundStyle(.white).frame(width: 74, height: 74) }.buttonStyle(.plain).glassEffect(.regular.tint(.vertAppel).interactive(), in: .circle).accessibilityLabel("Appeler").accessibilityIdentifier("appeler").padding(.horizontal, 22)
-                Button { if !nav.tape.isEmpty { nav.tape.removeLast() } } label: { Image(systemName: "delete.left").font(.title2).frame(width: 84, height: 60).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(.secondary).opacity(t.isEmpty ? 0 : 1).accessibilityLabel("Effacer")
-                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in nav.tape = "" })
-            }.padding(.top, 12).padding(.bottom, 14)
+            Pave { c in Son.touche(c); nav.tape.append(c) } long: { c in if c == "0" { nav.tape.append("+") } else if c == "1", nav.tape.isEmpty, let l = donnees.defaut, !l.messagerie.isEmpty { tel.appelle(l.messagerie, nom: "Messagerie", ligne: l.id) } }.padding(.horizontal, 20)
+            // Les trois mêmes colonnes que les touches.
+            HStack(spacing: 12) {
+                choixDeLigne.frame(maxWidth: .infinity)
+                Button { appelle() } label: { Image(systemName: "phone.fill").font(.system(size: 30)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 68).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.tint(.vertAppel).interactive(), in: .capsule).accessibilityLabel("Appeler").accessibilityIdentifier("appeler")
+                // « Coller » n’a de sens que vide, « Effacer » que rempli : ils se partagent la place, loin du numéro.
+                Group {
+                    if t.isEmpty { PasteButton(payloadType: String.self) { l in colle(l.first ?? "") }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(.gray) } else {
+                        Button { if !nav.tape.isEmpty { nav.tape.removeLast() } } label: { Image(systemName: "delete.left").font(.title2).frame(maxWidth: .infinity).frame(height: 60).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Effacer")
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in nav.tape = "" })
+                    }
+                }.frame(maxWidth: .infinity)
+            }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 14)
         }
         .background(Color(.systemGroupedBackground)).toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $nouveau) { EditeContact(personne: nil, numero: t) }
@@ -59,14 +65,14 @@ struct Clavier: View {
     }
 }
 
-/// Les douze touches.
+/// Les douze touches, sur toute la largeur.
 struct Pave: View {
     var clair = false
     let tape: (Character) -> Void
     var long: (Character) -> Void = { _ in }
     init(clair: Bool = false, _ tape: @escaping (Character) -> Void, long: @escaping (Character) -> Void = { _ in }) { self.clair = clair; self.tape = tape; self.long = long }
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(74), spacing: 28), count: 3), spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(touches, id: \.0) { c, l in
                 Touche(chiffre: c, lettres: l, clair: clair, tape: tape, long: long)
             }
@@ -80,9 +86,9 @@ private struct Touche: View {
     var body: some View {
         Button { if longue { longue = false } else { tape(chiffre) } } label: {
             VStack(spacing: -1) { Text(String(chiffre)).font(.system(size: 33)); if !lettres.isEmpty { Text(lettres).font(.system(size: 10, weight: .bold)).kerning(1.2) } }
-                .foregroundStyle(clair ? .white : .primary).frame(width: 74, height: 74).contentShape(.circle)
+                .foregroundStyle(clair ? .white : .primary).frame(maxWidth: .infinity).frame(height: 68).contentShape(.capsule)
         }
-        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in if chiffre == "0" || chiffre == "1" { longue = true; long(chiffre) } })
         .accessibilityLabel(String(chiffre)).accessibilityIdentifier("\(clair ? "appel-" : "")touche-\(chiffre)")
     }

@@ -39,6 +39,11 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     let donnees: Donnees, carnet: Carnet, reseau: Reseau, son = Son()
     private(set) var etats: [UUID: EtatLigne] = [:]
     private(set) var delais: [UUID: Int] = [:]
+    /// Le délai de chaque serveur d’une ligne, rempli au fil des réponses.
+    private(set) var serveurs: [UUID: [DelaiServeur]] = [:]
+    /// Ceux de la ligne qu’on est en train d’ajouter.
+    var essayes: [DelaiServeur] { enCours.flatMap { serveurs[$0] } ?? [] }
+    private var enCours: UUID?
     private(set) var messages: [UUID: Int] = [:]
     /// Deux au plus : celui à qui l’on parle, et l’autre.
     private(set) var appels: [EnCours] = []
@@ -127,22 +132,30 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     private static func codesFaux(_ c: Int) -> Bool { [401, 403, 404, 407].contains(c) }
 
     /// Les chemins qui répondent. Certains serveurs ignorent la question : on tente alors l’inscription à l’aveugle.
-    private func chemins(_ l: Ligne) async -> [(Chemin, Double?)] {
+    private func chemins(_ l: Ligne, sursis: Double = 0.7) async -> [(Chemin, Double?)] {
         var e = Chemins.entrees(serveurs: l.serveurs, domaine: l.domaine, transport: l.reglages.transport)
         if l.serveurs.isEmpty { e = await Sonde.annonces(l.domaine).filter { l.reglages.transport == nil || $0.transport == l.reglages.transport } + e }
-        let r = await Sonde.mesure(e, adresses: l.reglages.adresses, prive: l.reglages.certificatPrive, identite: AdresseSIP.echappe(l.utilisateur) + "@" + l.domaine)
+        let entrees = e, id = l.id
+        serveurs[id] = Chemins.serveurs(entrees)
+        let r = await Sonde.mesure(entrees, adresses: l.reglages.adresses, prive: l.reglages.certificatPrive, identite: AdresseSIP.echappe(l.utilisateur) + "@" + l.domaine, sursis: sursis) { [weak self] c, d in Task { @MainActor in self?.repond(id, entrees, c, d) } }
+        for x in r { repond(id, entrees, x.chemin, x.delai) }
+        serveurs[id] = serveurs[id]?.map { var s = $0; s.muet = s.delai == nil; return s }
         guard r.isEmpty else { return r.map { ($0.chemin, $0.delai) } }
         return e.sorted { ($0.transport == .udp ? 0 : 1) < ($1.transport == .udp ? 0 : 1) }.prefix(2).flatMap { x in [false, true].filter { l.reglages.adresses == .automatique || (l.reglages.adresses == .v6) == $0 }.map { (Chemin(hote: x.hote, port: x.port, transport: x.transport, v6: $0), nil) } }
     }
+    private func repond(_ id: UUID, _ e: [Entree], _ c: Chemin, _ d: Double) {
+        let nom = Chemins.nom(c.hote, c.port, parmi: e)
+        if let i = serveurs[id]?.firstIndex(where: { $0.nom == nom }) { serveurs[id]?[i].note(d) }
+    }
+    /// Une ligne déjà connectée ne sonde plus ses serveurs : sa page le demande.
+    func mesureServeurs(_ id: UUID) async {
+        guard !demo, serveurs[id] == nil, let l = donnees.ligne(id), l.serveurs.count > 1 else { return }
+        _ = await chemins(l, sursis: Self.patience)
+    }
+    /// Assez long pour que les serveurs lents, ou ceux qui ignorent la première question, aient aussi leur délai.
+    private static let patience = 1.5
     /// Le code de l’opérateur, ou 408 s’il se tait.
     private func essaie(_ l: Ligne, _ c: Chemin, _ mdp: String, _ cle: String) async -> Int {
-        let code = await unEssai(l, c, mdp, cle)
-        // Un premier contact chiffré peut rater sans raison : on insiste une fois plutôt que de passer en clair.
-        guard code == 503, c.transport == .tls, !Task.isCancelled else { return code }
-        try? await Task.sleep(for: .seconds(1))
-        return Task.isCancelled ? code : await unEssai(l, c, mdp, cle)
-    }
-    private func unEssai(_ l: Ligne, _ c: Chemin, _ mdp: String, _ cle: String) async -> Int {
         let id = l.id
         reponds(id, 0)
         essais += 1
@@ -169,8 +182,9 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
         let transport = base.reglages.transport
         base.reglages = reglages; if base.reglages.transport == nil { base.reglages.transport = transport }
         var refusee = false, barrees: Set<Bool> = [], n = 0
-        var file = await chemins(base)
-        refus = []
+        if let enCours { serveurs[enCours] = nil }
+        enCours = base.id; refus = []
+        var file = await chemins(base, sursis: codes.serveurs.count > 1 ? Self.patience : 0.7)
         while n < 4, !file.isEmpty {
             let (c, d) = file.removeFirst()
             if barrees.contains(c.v6) { continue }
@@ -186,6 +200,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
                     donnees.lignes.append(l)
                     if donnees.lignes.count == 1 { donnees.choisis(l.id) }
                     if let d { delais[l.id] = Int(d.rounded()) }
+                    serveurs[l.id] = serveurs[base.id]
                     etats[l.id] = .prete
                     note("\(nom), connectée en \(c.transport.rawValue)")
                     return .reussie(l, delai: d.map { Int($0.rounded()) })
@@ -208,11 +223,11 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     func presente() { enInstallation = false }
     /// Un réglage a changé : la ligne se présente de nouveau.
     func reapplique(_ id: UUID) { moteur.retire(id); connecte(id, sonde: true) }
-    func supprime(_ id: UUID) { connexions[id]?.cancel(); moteur.retire(id); etats[id] = nil; messages[id] = nil; donnees.supprime(id) }
+    func supprime(_ id: UUID) { connexions[id]?.cancel(); moteur.retire(id); etats[id] = nil; messages[id] = nil; serveurs[id] = nil; donnees.supprime(id) }
     func teste(_ id: UUID) async -> Int? {
         guard let l = donnees.ligne(id) else { return nil }
         if demo { return 22 }
-        let r = await chemins(l).compactMap(\.1).min().map { Int($0.rounded()) }
+        let r = await chemins(l, sursis: Self.patience).compactMap(\.1).min().map { Int($0.rounded()) }
         if let r { delais[id] = r }
         if etat(id) != .prete { connecte(id, sonde: true); await connexions[id]?.value }
         return r
@@ -528,5 +543,5 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     // MARK: Démonstration
 
     /// Des écrans remplis de personnes inventées, pour les photographier.
-    func montre(_ l: [EnCours], etats e: [UUID: EtatLigne], messages m: [UUID: Int], delais d: [UUID: Int]) { appels = l; etats = e; messages = m; delais = d; deplie = !l.isEmpty; journal = [(.now, "Maison, connectée en UDP"), (.now, "Bureau, connectée en TLS"), (.now, "Appli ouverte")] }
+    func montre(_ l: [EnCours], etats e: [UUID: EtatLigne], messages m: [UUID: Int], delais d: [UUID: Int], serveurs s: [UUID: [DelaiServeur]]) { serveurs = s; appels = l; etats = e; messages = m; delais = d; deplie = !l.isEmpty; journal = [(.now, "Maison, connectée en UDP"), (.now, "Bureau, connectée en TLS"), (.now, "Appli ouverte")] }
 }

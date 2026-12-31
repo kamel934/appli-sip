@@ -45,6 +45,7 @@ struct PageLigne: View {
                     HStack { chiffre("clock", tel.delais[id].map { "\($0) ms" } ?? "?", "Réponse"); Divider(); chiffre("point.3.connected.trianglepath.dotted", l.chemin?.transport.rawValue ?? "?", l.chemin?.v6 == true ? "IPv6" : "IPv4"); Divider(); chiffre(l.chemin?.transport == .tls ? "lock.fill" : "lock.open.fill", l.chemin?.transport == .tls ? "Chiffrée" : "Non chiffrée", "Connexion") }
                     Button { enTest = true; test = nil; Task { let d = await tel.teste(id); test = tel.etat(id) == .prete ? "Tout va bien" + (d.map { ", \($0) ms" } ?? "") : d == nil ? "Le serveur ne répond pas" : "La ligne est refusée"; enTest = false } } label: { HStack { Spacer(); if enTest { ProgressView() } else { Text(test ?? "Tester la ligne").fontWeight(.semibold) }; Spacer() } }.disabled(enTest)
                 }
+                if let s = tel.serveurs[id], s.count > 1 { Section("Délai de chaque serveur") { ForEach(s) { RangServeur(s: $0, choisi: $0.est(l.chemin)) } } }
                 Section {
                     Toggle(isOn: lien(\.sonne)) { rang("Sonner sur cet iPhone", "Quand l’appli est ouverte", "bell.fill", .red) }
                     Toggle(isOn: Binding { l.horaires != nil } set: { v in donnees.change(id) { $0.horaires = v ? Horaires() : nil } }) { rang("Seulement aux horaires", l.horaires?.texte ?? "Tout le temps", "clock.fill", .indigo) }
@@ -68,6 +69,7 @@ struct PageLigne: View {
             .alert("Renommer la ligne", isPresented: $renomme) { TextField("Nom", text: $nom); Button("Annuler", role: .cancel) {}; Button("OK") { let n = nom.trimmingCharacters(in: .whitespaces); if !n.isEmpty { donnees.change(id) { $0.nom = n } } } }
             .confirmationDialog("Supprimer \(l.nom) ?", isPresented: $supprimer, titleVisibility: .visible) { Button("Supprimer", role: .destructive) { retour(); tel.supprime(id) } } message: { Text("Ses codes sont effacés de l’iPhone. Tes appels et tes notes restent.") }
             .sheet(isPresented: $partage) { PartageLigne(ligne: l) }
+            .task { await tel.mesureServeurs(id) }
         }
     }
     private func lien<T>(_ k: WritableKeyPath<Ligne, T>) -> Binding<T> { Binding { donnees.ligne(id)![keyPath: k] } set: { v in donnees.change(id) { $0[keyPath: k] = v } } }
