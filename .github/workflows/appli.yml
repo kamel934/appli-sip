@@ -15,12 +15,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swift test 2>&1 | tail -n 150; exit ${PIPESTATUS[0]}
+  pjsip:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - id: reserve
+        uses: actions/cache@v5
+        with:
+          path: Moteur/PJSIP.xcframework
+          key: pjsip-${{ hashFiles('Moteur/pjsip.sh') }}
+      - if: steps.reserve.outputs.cache-hit != 'true'
+        run: bash Moteur/pjsip.sh
   moteur:
+    needs: pjsip
     if: ${{ !contains(github.event.head_commit.message, '[court]') || contains(github.event.head_commit.message, '[moteur]') }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        with:
+          path: Moteur/PJSIP.xcframework
+          key: pjsip-${{ hashFiles('Moteur/pjsip.sh') }}
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -46,10 +64,16 @@ jobs:
             operateur.log
           retention-days: 3
   appli:
+    needs: pjsip
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        with:
+          path: Moteur/PJSIP.xcframework
+          key: pjsip-${{ hashFiles('Moteur/pjsip.sh') }}
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -92,10 +116,16 @@ jobs:
             *.log
           retention-days: 3
   ipa:
+    needs: pjsip
     runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        with:
+          path: Moteur/PJSIP.xcframework
+          key: pjsip-${{ hashFiles('Moteur/pjsip.sh') }}
+          fail-on-cache-miss: true
       - name: Fabriquer l’IPA, sans signature
         run: |
           bash generer.sh > /dev/null

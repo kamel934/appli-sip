@@ -105,18 +105,24 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
             if Task.isCancelled || code == 200 || Self.codesFaux(code) { return }
         }
         guard reseau.ouvert else { etats[id] = .panne(.now); return }
-        var barrees: Set<Bool> = [], n = 0
-        for (c, d) in await chemins(l) where !barrees.contains(c.v6) {
+        var barrees: Set<Bool> = [], n = 0, file = await chemins(l)
+        while n < 4, !Task.isCancelled, !file.isEmpty {
+            let (c, d) = file.removeFirst()
+            if barrees.contains(c.v6) { continue }
             n += 1
-            guard !Task.isCancelled, n <= 4 else { break }
             let code = await essaie(l, c, mdp, cle)
             if Task.isCancelled { return }
             if code == 200 { donnees.change(id) { $0.chemin = c }; if let d { delais[id] = Int(d.rounded()) }; return }
             if Self.codesFaux(code) { return }
-            if code == Moteur.porteFermee { barrees.insert(c.v6) }
+            if code == Moteur.porteFermee { barrees.insert(c.v6); Self.tenteV6(c, l, &file) }
         }
         if Task.isCancelled { return }
         if !barrees.isEmpty { etats[id] = .barree } else { if etat(id) != .refusee { etats[id] = .panne(.now) }; note("\(l.nom), pas de réponse du serveur") }
+    }
+    /// Refusée en IPv4 : l’IPv6 peut passer, même si la sonde n’a rien trouvé par là.
+    private static func tenteV6(_ c: Chemin, _ l: Ligne, _ file: inout [(Chemin, Double?)]) {
+        guard !c.v6, l.reglages.adresses == .automatique, c.hote.contains(where: \.isLetter), !file.contains(where: \.0.v6) else { return }
+        file.append((Chemin(hote: c.hote, port: c.port, transport: c.transport, v6: true), nil))
     }
     private static func codesFaux(_ c: Int) -> Bool { [401, 403, 404, 407].contains(c) }
 
@@ -156,10 +162,12 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
         let transport = base.reglages.transport
         base.reglages = reglages; if base.reglages.transport == nil { base.reglages.transport = transport }
         var refusee = false, barrees: Set<Bool> = [], n = 0
-        let possibles = await chemins(base)
-        refus = possibles.contains { $0.0.v6 } ? [] : ["IPv6 : rien trouvé"]
-        for (c, d) in possibles where !barrees.contains(c.v6) {
-            n += 1; if n > 4 { break }
+        var file = await chemins(base)
+        refus = []
+        while n < 4, !file.isEmpty {
+            let (c, d) = file.removeFirst()
+            if barrees.contains(c.v6) { continue }
+            n += 1
             var fermee = false
             for i in codes.identites {
                 if Task.isCancelled { return .muette }
@@ -181,7 +189,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
                 // Un autre nom peut plaire davantage : on les essaie tous avant de conclure.
                 if code == Moteur.porteFermee { fermee = true } else if Self.codesFaux(code) { refusee = true } else { break }
             }
-            if fermee { barrees.insert(c.v6) }
+            if fermee { barrees.insert(c.v6); Self.tenteV6(c, base, &file) }
             // Refusée partout ici : un autre chemin mène aux mêmes codes.
             if refusee { return .refusee }
         }

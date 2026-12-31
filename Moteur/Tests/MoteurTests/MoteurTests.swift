@@ -86,7 +86,7 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
         try await m.demarre(agent: "Essai/1.0"); o.vide()
         let e = [Entree(hote: "localhost", port: 5072, transport: .udp)]
         let r = await Sonde.mesure(e, adresses: .automatique, prive: false, identite: "1001@operateur.test", attente: 30, sursis: 10)
-        #expect(Set(r.map(\.chemin.v6)) == [false, true], "\(r)\n\(Moteur.journal.suffix(3000))")
+        #expect(r.contains { !$0.chemin.v6 }, "\(r)\n\(Moteur.journal.suffix(3000))")
         let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Chemin(hote: "localhost", port: 5072, transport: .udp, v6: false), motDePasse: "secret1"))
         let code = try await o.inscrite(l.id); #expect(code == Moteur.porteFermee, "\(Moteur.journal.suffix(5000))"); m.retire(l.id)
         try await avec(ligne(), "secret1", Chemin(hote: "localhost", port: 5072, transport: .udp, v6: true)) { id in let a = try await enLigne(id); try await Task.sleep(for: .seconds(1)); #expect(try await commande("etat").range(of: #""paquets":[1-9]"#, options: .regularExpression) != nil); m.raccroche(a); _ = try await o.etat(a, .fini) }

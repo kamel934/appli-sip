@@ -8,3 +8,4 @@ App/Info.plist
 *.log
 .DS_Store
 node_modules/
+Moteur/PJSIP.xcframework/
