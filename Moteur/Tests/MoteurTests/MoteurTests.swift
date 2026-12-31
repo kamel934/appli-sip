@@ -132,7 +132,9 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
             try await m.attente(a, true); #expect(try await journal("\"attente\"")); try await Task.sleep(for: .milliseconds(300))
             try await m.attente(a, false); #expect(try await journal("\"reprise\""))
             m.coupe(a, true); m.coupe(a, false)
-            #expect(await m.qualite(a) != nil)
+            // La voix redémarre après l’attente : la mesure n’existe pas pendant cet instant.
+            var q: Qualite?; for _ in 0..<30 where q == nil { q = await m.qualite(a); if q == nil { try await Task.sleep(for: .milliseconds(100)) } }
+            #expect(q != nil)
             m.raccroche(a); _ = try await o.etat(a, .fini); #expect(try await journal("\"fin\""))
         }
     }
