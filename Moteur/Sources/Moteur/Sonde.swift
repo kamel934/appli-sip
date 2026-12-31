@@ -55,6 +55,9 @@ public enum Sonde {
         case .tcp: p = .tcp
         case .tls:
             let o = NWProtocolTLS.Options()
+            // iOS garderait cette connexion en mémoire pour abréger la suivante, celle de PJSIP, qui ne le supporte pas et échouerait.
+            sec_protocol_options_set_tls_resumption_enabled(o.securityProtocolOptions, false)
+            sec_protocol_options_set_tls_tickets_enabled(o.securityProtocolOptions, false)
             if prive { sec_protocol_options_set_verify_block(o.securityProtocolOptions, { _, _, fin in fin(true) }, .global()) }
             p = NWParameters(tls: o)
         }

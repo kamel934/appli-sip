@@ -58,9 +58,7 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
     func avec(_ l: Ligne, _ mdp: String = "secret1", _ c: Chemin = udp, _ f: (UUID) async throws -> Void) async throws {
         try await m.demarre(agent: "Essai/1.0"); o.vide(); _ = try await commande("efface")
         try await m.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp))
-        var code = try await o.inscrite(l.id)
-        // Comme l’appli : un premier contact chiffré raté a droit à une seconde chance.
-        if code == 503, c.transport == .tls { try await Task.sleep(for: .seconds(1)); o.vide(); try await m.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp)); code = try await o.inscrite(l.id) }
+        let code = try await o.inscrite(l.id)
         #expect(code == 200, "\(Moteur.journal.suffix(9000))")
         do { try await f(l.id) } catch { m.retire(l.id); throw error }
         m.retire(l.id)
@@ -100,6 +98,15 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
     @Test(arguments: [Transport.tcp, .tls]) func autresTransports(_ t: Transport) async throws {
         var l = ligne(); l.reglages.certificatPrive = true; l.reglages.chiffrement = .jamais
         try await avec(l, "secret1", Chemin(hote: "127.0.0.1", port: t == .tls ? 5071 : 5070, transport: t, v6: false)) { id in let a = try await enLigne(id); m.raccroche(a); _ = try await o.etat(a, .fini) }
+    }
+    /// Dans l’appli, la sonde passe toujours avant l’inscription : elle ne doit pas la gêner.
+    @Test func chiffreeApresLaSonde() async throws {
+        var l = ligne(); l.reglages.certificatPrive = true
+        for _ in 1 ... 2 {
+            let r = await Sonde.mesure([Entree(hote: "127.0.0.1", port: 5071, transport: .tls)], adresses: .v4, prive: true, attente: 30)
+            #expect(r.count == 1, "\(Moteur.journal.suffix(3000))")
+            try await avec(l, "secret1", Chemin(hote: "127.0.0.1", port: 5071, transport: .tls, v6: false)) { _ in }
+        }
     }
     @Test func leCertificatEstVerifie() async throws {
         try await m.demarre(agent: "Essai/1.0"); o.vide()
