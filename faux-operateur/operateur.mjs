@@ -69,7 +69,7 @@ async function recoit(texte, voie) {
   switch (q.methode) {
     case 'OPTIONS': return repond(q, voie, 200, 'OK', ['Accept: application/sdp']);
     case 'REGISTER': {
-      const compte = qui(q.e.to[0]); if (!comptes[compte]) return repond(q, voie, 404, 'Not Found'); if (!identifie(q, voie, compte)) return;
+      const compte = qui(q.e.to[0]); if (!comptes[compte] || (compte[0] === '+' && !/@(ims\.)?operateur\.test/.test(q.e.to[0]))) return repond(q, voie, 404, 'Not Found'); if (!identifie(q, voie, compte)) return;
       const c = q.e.contact?.[0] || '', duree = +((/;expires=(\d+)/.exec(c) || [])[1] ?? q.e.expires?.[0] ?? 300);
       if (duree === 0) { delete inscrits[compte]; note('désinscrit', { compte }); return repond(q, voie, 200, 'OK'); }
       inscrits[compte] = { contact: adresse(c), voie }; note('inscrit', { compte, par: voie.nom, appli: q.e['user-agent']?.[0] });

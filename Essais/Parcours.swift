@@ -48,6 +48,16 @@ final class Parcours: XCTestCase {
         app.tabBars.buttons["Appels"].tap(); vois(app.staticTexts["Nadia Ferhat"]); photo("dans la liste")
         app.staticTexts["Nadia Ferhat"].tap(); vois(app.staticTexts["Rendez-vous mardi"]); photo("fiche")
     }
+    /// Des codes tapés un par un, chez un opérateur dont le domaine n’est pas le serveur et dont le nom d’utilisateur n’est pas l’adresse.
+    func testDomaine() {
+        ouvre(); vois(app.buttons["a-la-main"]); app.buttons["a-la-main"].tap()
+        func tape(_ c: String, _ t: String) { let e = app.textFields[c]; vois(e, 10, c); e.tap(); e.typeText(t) }
+        tape("identifiant", "NDI0199005206.ABC.THD@operateur.test")
+        app.secureTextFields["mdp"].tap(); app.secureTextFields["mdp"].typeText("exemple123")
+        tape("serveur", "127.0.0.1:5999, 127.0.0.1:5070\n")
+        app.buttons["avance"].tap(); tape("domaine", "ims.operateur.test\n"); tape("numero", "+33199005206\n"); photo("tapée à la main")
+        app.buttons["continuer"].tap(); dit("Ta ligne répond", 40); photo("ligne à la main")
+    }
     func testOccupe() { pret(); compose("0199000002"); dit("Occupé", 12); photo("occupé"); app.buttons["fermer"].tap(); app.tabBars.buttons["Appels"].tap(); dit("Occupé") }
     /// L’opérateur refuse 0199000006 et accepte +33199000006 : l’appli doit le trouver seule.
     func testFormatAppris() { pret(); compose("0199000006"); dit("0:0", 15); app.buttons["raccrocher"].tap() }

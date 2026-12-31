@@ -12,6 +12,8 @@ struct Connexion: View {
     @Environment(\.dismiss) private var ferme
     @State private var etape = Etape.accueil
     @State private var rienAColler = false
+    /// Vide quand c’est le nom du serveur.
+    @State private var domaine = ""
     @State private var codes = Codes()
     @State private var serveur = ""
     @State private var reglages = Reglages()
@@ -57,7 +59,7 @@ struct Connexion: View {
                 .alert("Rien à coller", isPresented: $rienAColler) {} message: { Text("Copie d’abord les codes SIP donnés par ton opérateur, puis reviens ici. Si iOS demande, choisis Autoriser.") }
             HStack(spacing: 12) {
                 if DataScannerViewController.isSupported { verre("Scanner", "qrcode.viewfinder") { scanne = true } }
-                verre("À la main", "square.and.pencil") { codes = Codes(); serveur = ""; etape = .main }.accessibilityIdentifier("a-la-main")
+                verre("À la main", "square.and.pencil") { codes = Codes(); serveur = ""; domaine = ""; etape = .main }.accessibilityIdentifier("a-la-main")
             }
         }
     }
@@ -70,16 +72,16 @@ struct Connexion: View {
                     Text("Ou choisis ton opérateur").fontWeight(.semibold)
                     HStack { ForEach(Operateur.connus) { o in Button(o.nom) { serveur = o.serveur }.font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 42).glassEffect(serveur == o.serveur ? .regular.tint(.white.opacity(0.3)).interactive() : .regular.interactive(), in: .capsule) } }
                     carte {
-                        Button { withAnimation { avance.toggle() } } label: { HStack { Text("Réglages avancés"); Spacer(); Image(systemName: avance ? "chevron.up" : "chevron.down") } }
+                        Button { withAnimation { avance.toggle() } } label: { HStack { Text("Réglages avancés"); Spacer(); Image(systemName: avance ? "chevron.up" : "chevron.down") }.contentShape(.rect) }.accessibilityIdentifier("avance")
                         if avance {
-                            trait; champ("Nom d’authentification", $codes.identifiant); trait; champ("Numéro de la ligne", $codes.numero); trait
+                            trait; champ("Domaine", $domaine, vide: "Comme le serveur", id: "domaine"); trait; champ("Numéro de la ligne", $codes.numero, vide: "Facultatif", id: "numero"); trait; champ("Nom d’authentification", $codes.identifiant, vide: "Comme l’identifiant"); trait
                             HStack { Text("Transport"); Spacer(); Picker("Transport", selection: $reglages.transport) { Text("Automatique").tag(Transport?.none); ForEach(Transport.allCases) { Text($0.rawValue).tag(Transport?.some($0)) } } }; trait
                             Toggle("Accepter un certificat privé", isOn: $reglages.certificatPrive)
                         }
                     }
                 }
             }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden)
-            blanc("Continuer") { codes.domaine = ""; codes.serveurs = serveur.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [Codes.hote(serveur)]; codes.range(); verifie() }.accessibilityIdentifier("continuer")
+            blanc("Continuer") { range(serveur) }.accessibilityIdentifier("continuer")
         }
     }
     private func prete(_ l: Ligne, _ d: Int?) -> some View {
@@ -100,15 +102,24 @@ struct Connexion: View {
                     titre(t)
                     carte { dit("Serveur", serveurTrouve ? "Trouvé" : "Muet", coche: serveurTrouve); if serveurTrouve { trait; dit("Identifiant et mot de passe", "Refusés", coche: false) } }
                     Text("Corrige et réessaie").fontWeight(.semibold)
-                    carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", Binding { codes.serveurs.joined(separator: ", ") } set: { codes.serveurs = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }, vide: codes.domaine) }
+                    carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", $serveur); trait; champ("Domaine", $domaine, vide: "Comme le serveur") }
                     Text(d).font(.subheadline)
                 }
             }.scrollIndicators(.hidden)
-            blanc("Réessayer") { codes.serveurs = codes.serveurs.map(Codes.hote).filter { !$0.isEmpty }; verifie() }
+            blanc("Réessayer") { range(serveur) }
         }
     }
 
-    private func lis(_ t: String) { codes = Codes(texte: t); serveur = codes.serveurs.first ?? codes.domaine; verifie() }
+    private func lis(_ t: String) {
+        codes = Codes(texte: t); serveur = codes.serveurs.isEmpty ? codes.domaine : codes.serveurs.joined(separator: ", ")
+        domaine = codes.domaine == serveur.split(whereSeparator: { ":,".contains($0) }).first.map(String.init) ? "" : codes.domaine
+        verifie()
+    }
+    /// Ce qui est tapé, remis en ordre. Plusieurs serveurs se séparent par une virgule ou une espace.
+    private func range(_ s: String) {
+        codes.serveurs = s.split { $0 == "," || $0 == ";" || $0.isWhitespace }.map { Codes.hote(String($0)) }.filter { !$0.isEmpty }
+        codes.domaine = Codes.hote(domaine); codes.range(); verifie()
+    }
     private func verifie() {
         guard codes.complets else { manque = "Il manque \(codes.manque.joined(separator: ", "))."; etape = .main; return }
         essaie()
