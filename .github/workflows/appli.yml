@@ -33,7 +33,7 @@ jobs:
           cd Moteur
           xcodebuild test -scheme Moteur -destination "id=$UDID" -derivedDataPath ../build COMPILER_INDEX_STORE_ENABLE=NO > ../moteur.log 2>&1; code=$?
           grep -E '(Moteur|Tests)/.*(error|warning):' ../moteur.log | sort -u | head -80
-          grep -E '✔|✘|recorded an issue|error:|Jamais arrivé|Test run|crashed|Fatal' ../moteur.log | sort -u | cut -c1-600 | head -120
+          grep -E '✔|✘|recorded an issue|error:|Jamais arrivé|Test run|crashed|Fatal' ../moteur.log | cut -c1-600 | awk '!v[$0]++' | head -60; grep -A70 -m2 'recorded an issue' ../moteur.log | cut -c1-260
           exit $code
       - if: always()
         uses: actions/upload-artifact@v7
@@ -73,7 +73,7 @@ jobs:
             xcrun simctl io $UDID screenshot photos/$(printf %02d $i)-$d-${p:-accueil}.png > /dev/null 2>&1
           done; ls photos | wc -l
       - name: Essayer de bout en bout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.UDID != '' }}
         run: |
           nohup node faux-operateur/operateur.mjs 5070 5080 > operateur.log 2>&1 &
           xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build -resultBundlePath essais.xcresult > essais.log 2>&1; code=$?
@@ -97,7 +97,7 @@ jobs:
         run: |
           bash generer.sh > /dev/null
           xcodebuild build -project Ligne.xcodeproj -scheme Ligne -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > ipa.log 2>&1; code=$?
-          grep -E 'error: ' ipa.log | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -80
+          grep -E 'error: ' ipa.log | sed "s#$PWD/##" | sort -u | cut -c1-300 | head -60
           [ $code = 0 ] || exit $code
           mkdir Payload; cp -R build/Build/Products/Release-iphoneos/Ligne.app Payload/; zip -qr Ligne.ipa Payload; ls -la Ligne.ipa
       - uses: actions/upload-artifact@v7

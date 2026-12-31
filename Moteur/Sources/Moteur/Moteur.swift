@@ -82,7 +82,7 @@ public final class Moteur: @unchecked Sendable {
                 c.pointee.cb.on_call_transfer_status = surTransfert
                 c.pointee.cb.on_mwi_info = surMessages
                 try fixe({ pjsua_logging_config_default($0) }) { (l: UnsafeMutablePointer<pjsua_logging_config>) in
-                    l.pointee.level = 4; l.pointee.console_level = 0; l.pointee.msg_logging = 1
+                    l.pointee.level = 4; l.pointee.console_level = 4; l.pointee.msg_logging = 1
                     l.pointee.cb = { _, d, n in if let d { Journal.commun.ajoute(String(decoding: UnsafeRawBufferPointer(start: d, count: Int(n)), as: UTF8.self)) } }
                     try fixe({ pjsua_media_config_default($0) }) { (m: UnsafeMutablePointer<pjsua_media_config>) in
                         m.pointee.no_vad = 1

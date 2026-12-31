@@ -6,14 +6,33 @@ import Network
 /// Pose la même petite question à toutes les entrées possibles d’un opérateur, en même temps, et garde celles qui répondent. Bien plus rapide que d’attendre l’échec de chaque inscription.
 public enum Sonde {
     public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 2.5) async -> [(chemin: Chemin, delai: Double)] {
-        let prefixe = await Task.detached { prefixeTraduit() }.value
+        let prefixe = await prefixe()
         let r = await withTaskGroup(of: (Chemin, Double)?.self) { g in
-            for e in entrees { for v6 in [false, true] where adresses == .automatique || (adresses == .v6) == v6 { g.addTask { await essaie(e, v6: v6, prive: prive, attente: attente, prefixe: prefixe) } } }
+            for e in entrees {
+                // Une adresse écrite en chiffres n’a qu’une famille.
+                let v4seul = IPv4Address(e.hote) != nil, v6seul = IPv6Address(e.hote) != nil
+                for v6 in [false, true] where (adresses == .automatique || (adresses == .v6) == v6) && !(v6 && v4seul) && !(!v6 && v6seul) { g.addTask { await essaie(e, v6: v6, prive: prive, attente: attente, prefixe: prefixe) } }
+            }
             var l: [(chemin: Chemin, delai: Double)] = []
-            for await x in g { if let x { l.append((x.0, x.1)) } }
+            for await x in g {
+                guard let x else { continue }
+                // Les autres ont encore un instant pour répondre, pas plus. Une réponse fausse, `delai` négatif, sonne la fin.
+                if x.1 < 0 { g.cancelAll(); break }
+                if l.isEmpty { g.addTask { try? await Task.sleep(for: .milliseconds(700)); return (x.0, -1) } }
+                l.append((x.0, x.1))
+            }
             return l
         }
         return Chemins.range(r)
+    }
+
+    /// Le nom à demander peut ne jamais recevoir de réponse : une demi-seconde suffit sur un réseau qui en a besoin.
+    private static func prefixe() async -> Data? {
+        await withCheckedContinuation { c in
+            let u = UneFois<Data?>(c)
+            DispatchQueue.global().async { u.rends(prefixeTraduit()) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { u.rends(nil) }
+        }
     }
 
     private final class UneFois<T: Sendable>: @unchecked Sendable {
@@ -37,7 +56,8 @@ public enum Sonde {
         (p.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = v6 ? .v6 : .v4
         let k = NWConnection(host: NWEndpoint.Host(e.hote), port: port, using: p), file = DispatchQueue(label: "sonde"), jeton = UUID().uuidString.prefix(12).lowercased()
         defer { k.cancel() }
-        return await withCheckedContinuation { c in
+        let nom = "\(e.transport.rawValue) \(e.hote):\(e.port) en \(v6 ? "IPv6" : "IPv4")"
+        return await withTaskCancellationHandler { await withCheckedContinuation { c in
             let u = UneFois<(Chemin, Double)?>(c)
             k.stateUpdateHandler = { etat in
                 switch etat {
@@ -52,16 +72,17 @@ public enum Sonde {
                     if e.transport == .udp { file.asyncAfter(deadline: .now() + 0.7, execute: envoie) }
                     k.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, _ in
                         let s = debut.duration(to: .now)
-                        guard let d, Chemins.estUneReponse(d) else { return u.rends(nil) }
+                        guard let d, Chemins.estUneReponse(d) else { Journal.commun.ajoute("Sonde \(nom) : réponse illisible\n"); return u.rends(nil) }
                         u.rends((Chemin(hote: e.hote, port: e.port, transport: e.transport, v6: v6, traduit: traduite), Double(s.components.seconds) * 1000 + Double(s.components.attoseconds) / 1e15))
                     }
-                case .failed, .cancelled, .waiting: u.rends(nil)
+                case let .failed(x), let .waiting(x): Journal.commun.ajoute("Sonde \(nom) : \(x)\n"); u.rends(nil)
+                case .cancelled: u.rends(nil)
                 default: break
                 }
             }
             k.start(queue: file)
             file.asyncAfter(deadline: .now() + attente) { u.rends(nil) }
-        }
+        } } onCancel: { k.cancel() }
     }
 
     /// Sur un réseau mobile sans IPv4, le début des adresses qui en cachent une.

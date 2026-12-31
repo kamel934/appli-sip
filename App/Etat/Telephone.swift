@@ -13,7 +13,10 @@ enum EtatLigne: Equatable { case connexion, prete, refusee, coupee, panne(Date) 
     let numero: String, nom: String, ligne: UUID, sortant: Bool, debut = Date.now
     var phase: Phase
     var depuis: Date?
-    var attente = false, attenteDistante = false, muet = false, chiffree = false
+    var attente = false
+    var attenteDistante = false
+    var muet = false
+    var chiffree = false
     var codec: Codec?
     var enregistre: String?
     var masque = false

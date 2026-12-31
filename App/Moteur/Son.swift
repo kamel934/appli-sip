@@ -40,7 +40,7 @@ import Observation
     /// Quand iOS ne peut pas sonner à la place de l’appli.
     func sonne(_ oui: Bool) {
         sonnerie?.stop(); sonnerie = nil
-        guard oui else { AudioServicesStopSystemSound(kSystemSoundID_Vibrate); return }
+        guard oui else { return }
         try? session.setCategory(.soloAmbient); try? session.setActive(true)
         sonnerie = try? AVAudioPlayer(data: Sons.sonnerie); sonnerie?.numberOfLoops = -1; sonnerie?.play()
     }

@@ -1,6 +1,7 @@
 import AVFoundation
 import Coeur
 import LiveCommunicationKit
+import UIKit
 
 /// L’écran d’appel d’iOS : la sonnerie, l’écran verrouillé, le Bluetooth, la liste de Téléphone. S’il refuse, l’appli se débrouille seule.
 final class Systeme: NSObject {

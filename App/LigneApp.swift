@@ -6,7 +6,7 @@ import UserNotifications
 @main struct LigneApp: App {
     @UIApplicationDelegateAdaptor(Delegue.self) private var delegue
     @Environment(\.scenePhase) private var phase
-    @State private var tel: Telephone = Demo.voulue.map(Demo.telephone) ?? Telephone(donnees: Donnees(), carnet: Carnet(), reseau: Reseau())
+    @State private var tel: Telephone = Demo.voulue.map { Demo.telephone($0) } ?? Telephone(donnees: Donnees(), carnet: Carnet(), reseau: Reseau())
     @State private var nav = Navigation()
 
     var body: some Scene {
