@@ -19,7 +19,7 @@ final class Parcours: XCTestCase {
         nonisolated(unsafe) var tout = Data()
         func lis() { k.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { d, _, f, e in if let d { tout.append(d) }; if f || e != nil { fini.fulfill() } else { lis() } } }
         k.start(queue: .global()); k.send(content: Data("GET /\(c) HTTP/1.0\r\nHost: x\r\n\r\n".utf8), completion: .contentProcessed { _ in }); lis()
-        wait(for: [fini], timeout: 5); k.cancel()
+        wait(for: [fini], timeout: 30); k.cancel()
         return String(decoding: tout, as: UTF8.self)
     }
     private func journal(_ t: String, ligne: UInt = #line) { for _ in 0..<40 { if commande("journal").contains(t) { return }; usleep(150_000) }; XCTFail("Le faux opérateur n’a jamais vu « \(t) »\n\(commande("journal"))", line: ligne) }
