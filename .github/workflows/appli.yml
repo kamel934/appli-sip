@@ -31,9 +31,9 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-27")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "iPhone : $UDID"
           cd Moteur
-          xcodebuild test -scheme Moteur -destination "id=$UDID" -derivedDataPath ../build COMPILER_INDEX_STORE_ENABLE=NO > ../moteur.log 2>&1; code=$?
+          code=0; xcodebuild test -scheme Moteur -destination "id=$UDID" -derivedDataPath ../build COMPILER_INDEX_STORE_ENABLE=NO > ../moteur.log 2>&1 || code=$?
           grep -E '(Moteur|Tests)/.*(error|warning):' ../moteur.log | sort -u | head -80
-          grep -E '✔|✘|recorded an issue|error:|Jamais arrivé|Test run|crashed|Fatal' ../moteur.log | cut -c1-600 | awk '!v[$0]++' | head -60; grep -A70 -m2 'recorded an issue' ../moteur.log | cut -c1-260
+          grep -E '✔|✘|recorded an issue|error:|Jamais arrivé|Test run|crashed|Fatal' ../moteur.log | cut -c1-600 | awk '!v[$0]++' | head -60; grep -A70 -m2 'recorded an issue' ../moteur.log | cut -c1-260 || true
           exit $code
       - if: always()
         uses: actions/upload-artifact@v7
@@ -54,8 +54,9 @@ jobs:
       - name: Compiler
         run: |
           bash generer.sh > /dev/null
-          xcodebuild build-for-testing -project Ligne.xcodeproj -scheme Ligne -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > compiler.log 2>&1; code=$?
-          grep -E '(error|warning): ' compiler.log | grep -E 'error:|/(App|Essais|Moteur|Sources)/' | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -120
+          code=0; xcodebuild build-for-testing -project Ligne.xcodeproj -scheme Ligne -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > compiler.log 2>&1 || code=$?
+          grep -E '(error|warning): ' compiler.log | grep -E 'error:|/(App|Essais|Moteur|Sources)/' | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -120 || true
+          [ $code = 0 ] || tail -n 25 compiler.log | cut -c1-300
           exit $code
       - name: Photographier les écrans
         run: |
@@ -76,8 +77,8 @@ jobs:
         if: ${{ !cancelled() && env.UDID != '' }}
         run: |
           nohup node faux-operateur/operateur.mjs 5070 5080 > operateur.log 2>&1 &
-          xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build -resultBundlePath essais.xcresult > essais.log 2>&1; code=$?
-          grep -E "Test Case.*(passed|failed)|error: |Introuvable" essais.log | sort -u | cut -c1-500 | head -60
+          code=0; xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build -resultBundlePath essais.xcresult > essais.log 2>&1 || code=$?
+          grep -E "Test Case.*(passed|failed)|error: |Introuvable" essais.log | sort -u | cut -c1-500 | head -60 || true
           xcrun xcresulttool export attachments --path essais.xcresult --output-path photos/essais > /dev/null 2>&1 || true
           exit $code
       - if: always()
@@ -96,9 +97,9 @@ jobs:
       - name: Fabriquer l’IPA, sans signature
         run: |
           bash generer.sh > /dev/null
-          xcodebuild build -project Ligne.xcodeproj -scheme Ligne -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > ipa.log 2>&1; code=$?
-          grep -E 'error: ' ipa.log | sed "s#$PWD/##" | sort -u | cut -c1-300 | head -60
-          [ $code = 0 ] || exit $code
+          code=0; xcodebuild build -project Ligne.xcodeproj -scheme Ligne -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > ipa.log 2>&1 || code=$?
+          grep -E 'error: ' ipa.log | sed "s#$PWD/##" | sort -u | cut -c1-300 | head -60 || true
+          [ $code = 0 ] || { tail -n 40 ipa.log | cut -c1-300; exit $code; }
           mkdir Payload; cp -R build/Build/Products/Release-iphoneos/Ligne.app Payload/; zip -qr Ligne.ipa Payload; ls -la Ligne.ipa
       - uses: actions/upload-artifact@v7
         with:

@@ -30,12 +30,18 @@ final class Systeme: NSObject {
     }
     /// Demande à iOS de lancer l’appel : c’est lui qui rappelle ensuite `fais(.demarre)`.
     func demarre(_ id: UUID, _ numero: String, _ nom: String) async -> Bool {
-        guard let m else { return false }
-        do { connues.insert(id); try await m.perform([StartConversationAction(conversationUUID: id, handles: [poignee(numero, nom)], isVideo: false)]); return true } catch { connues.remove(id); return false }
+        guard let g = m else { return false }
+        // Apple n’a pas marqué ces objets comme partageables, mais prévoit qu’on les appelle ainsi.
+        nonisolated(unsafe) let k = g
+        nonisolated(unsafe) let a = [StartConversationAction(conversationUUID: id, handles: [poignee(numero, nom)], isVideo: false)]
+        connues.insert(id)
+        do { try await k.perform(a); return true } catch { connues.remove(id); return false }
     }
     func sonne(_ id: UUID, _ numero: String, _ nom: String) async -> Bool {
-        guard let m else { return false }
-        do { try await m.reportNewIncomingConversation(uuid: id, update: .init(members: [poignee(numero, nom)], capabilities: [.pausing, .playingTones])); connues.insert(id); return true } catch { return false }
+        guard let g = m else { return false }
+        nonisolated(unsafe) let k = g
+        nonisolated(unsafe) let u = Conversation.Update(members: [poignee(numero, nom)], capabilities: [.pausing, .playingTones])
+        do { try await k.reportNewIncomingConversation(uuid: id, update: u); connues.insert(id); return true } catch { return false }
     }
     /// Ce que l’on fait dans l’appli, iOS doit l’apprendre ; s’il ne suit pas l’appel, on le fait directement.
     func demande(_ d: Demande) {
@@ -47,8 +53,10 @@ final class Systeme: NSObject {
         case let .attente(i, o): (i, PauseConversationAction(conversationUUID: i, isPaused: o))
         case let .touches(i, t): (i, PlayToneAction(conversationUUID: i, digits: t, tone: .single))
         }
-        guard let m, connues.contains(id) else { _ = fais(d); return }
-        Task { do { try await m.perform([action]) } catch { _ = fais(d) } }
+        guard let g = m, connues.contains(id) else { _ = fais(d); return }
+        nonisolated(unsafe) let k = g
+        nonisolated(unsafe) let a = [action]
+        Task { do { try await k.perform(a) } catch { _ = fais(d) } }
     }
 
     private func raconte(_ id: UUID, _ e: Conversation.Event) {
