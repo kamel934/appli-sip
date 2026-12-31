@@ -5,7 +5,7 @@ import Network
 
 /// Pose la même petite question à toutes les entrées possibles d’un opérateur, en même temps, et garde celles qui répondent. Bien plus rapide que d’attendre l’échec de chaque inscription.
 public enum Sonde {
-    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 2.5) async -> [(chemin: Chemin, delai: Double)] {
+    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 4) async -> [(chemin: Chemin, delai: Double)] {
         let prefixe = await prefixe()
         let r = await withTaskGroup(of: (Chemin, Double)?.self) { g in
             for e in entrees {
@@ -57,11 +57,14 @@ public enum Sonde {
         let k = NWConnection(host: NWEndpoint.Host(e.hote), port: port, using: p), file = DispatchQueue(label: "sonde"), jeton = UUID().uuidString.prefix(12).lowercased()
         defer { k.cancel() }
         let nom = "\(e.transport.rawValue) \(e.hote):\(e.port) en \(v6 ? "IPv6" : "IPv4")"
+        let depart = ContinuousClock.now
+        let dis = { @Sendable (quoi: String) in Journal.commun.ajoute("Sonde \(nom), après \(depart.duration(to: .now)) : \(quoi)\n") }
         return await withTaskCancellationHandler { await withCheckedContinuation { c in
             let u = UneFois<(Chemin, Double)?>(c)
             k.stateUpdateHandler = { etat in
                 switch etat {
                 case .ready:
+                    dis("connectée")
                     var local = v6 ? "[::1]:5060" : "127.0.0.1:5060", traduit = false
                     if case let .hostPort(h, n)? = k.currentPath?.localEndpoint { let t = "\(h)".split(separator: "%")[0]; local = (v6 ? "[\(t)]" : "\(t)") + ":\(n.rawValue)" }
                     if v6, let prefixe, case let .hostPort(.ipv6(a), _)? = k.currentPath?.remoteEndpoint { traduit = a.rawValue.prefix(12) == prefixe }
@@ -70,18 +73,18 @@ public enum Sonde {
                     envoie()
                     // Un paquet UDP peut se perdre.
                     if e.transport == .udp { file.asyncAfter(deadline: .now() + 0.7, execute: envoie) }
-                    k.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, _ in
+                    k.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, erreur in
                         let s = debut.duration(to: .now)
-                        guard let d, Chemins.estUneReponse(d) else { Journal.commun.ajoute("Sonde \(nom) : réponse illisible\n"); return u.rends(nil) }
+                        guard let d, Chemins.estUneReponse(d) else { dis("pas de réponse lisible, \(d?.count ?? 0) octets, \(erreur.map { "\($0)" } ?? "sans erreur")"); return u.rends(nil) }
                         u.rends((Chemin(hote: e.hote, port: e.port, transport: e.transport, v6: v6, traduit: traduite), Double(s.components.seconds) * 1000 + Double(s.components.attoseconds) / 1e15))
                     }
-                case let .failed(x), let .waiting(x): Journal.commun.ajoute("Sonde \(nom) : \(x)\n"); u.rends(nil)
+                case let .failed(x), let .waiting(x): dis("\(x)"); u.rends(nil)
                 case .cancelled: u.rends(nil)
                 default: break
                 }
             }
             k.start(queue: file)
-            file.asyncAfter(deadline: .now() + attente) { u.rends(nil) }
+            file.asyncAfter(deadline: .now() + attente) { dis("fin de l’attente"); u.rends(nil) }
         } } onCancel: { k.cancel() }
     }
 

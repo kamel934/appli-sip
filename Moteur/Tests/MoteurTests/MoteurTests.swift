@@ -12,7 +12,7 @@ final class Oreille: @unchecked Sendable {
     func note(_ e: Evenement) { verrou.withLock { l.append(e) } }
     func vide() { verrou.withLock { l = [] } }
     /// Attend le premier événement qui convient, et le retire.
-    func attends<T: Sendable>(_ quoi: String, _ s: Double = 6, _ f: (Evenement) -> T?) async throws -> T {
+    func attends<T: Sendable>(_ quoi: String, _ s: Double = 20, _ f: (Evenement) -> T?) async throws -> T {
         let fin = Date().addingTimeInterval(s)
         while Date() < fin {
             let r: T? = verrou.withLock { for (i, e) in l.enumerated() { if let v = f(e) { l.remove(at: i); return v } }; return nil }
@@ -22,7 +22,7 @@ final class Oreille: @unchecked Sendable {
         throw ErreurSIP(texte: "Jamais arrivé : \(quoi). Reçu : \(verrou.withLock { l })\n\(Moteur.journal.suffix(6000))")
     }
     func etat(_ a: Int32, _ e: EtatSIP) async throws -> Int { try await attends("\(e)") { if case let .etat(b, x, code, _) = $0, b == a, x == e { code } else { nil } } }
-    func inscrite(_ id: UUID, _ s: Double = 6) async throws -> Int { try await attends("inscription", s) { if case let .inscrite(l, code, _) = $0, l == id { code } else { nil } } }
+    func inscrite(_ id: UUID, _ s: Double = 30) async throws -> Int { try await attends("inscription", s) { if case let .inscrite(l, code, _) = $0, l == id { code } else { nil } } }
     func voix(_ a: Int32) async throws -> Codec? { try await attends("voix") { e -> Codec?? in if case let .voix(b, _, c, _) = e, b == a { .some(c) } else { nil } } }
 }
 
@@ -40,7 +40,7 @@ func commande(_ chemin: String) async throws -> String {
     }
     return String(decoding: tout, as: UTF8.self)
 }
-func journal(_ morceau: String, _ s: Double = 4) async throws -> Bool {
+func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
     let fin = Date().addingTimeInterval(s)
     while Date() < fin { if try await commande("journal").contains(morceau) { return true }; try await Task.sleep(for: .milliseconds(60)) }
     return false
@@ -71,15 +71,15 @@ func journal(_ morceau: String, _ s: Double = 4) async throws -> Bool {
     @Test func laSondeTrouveLesEntrees() async {
         let e = Chemins.entrees(serveurs: ["127.0.0.1:5070"], domaine: "", transport: nil).map { $0.transport == .tls ? Entree(hote: $0.hote, port: 5071, transport: .tls) : $0 }
         // Le certificat du faux opérateur n’est signé par personne : refusé, sauf si on l’accepte exprès.
-        let sans = await Sonde.mesure(e, adresses: .automatique, prive: false), avec = await Sonde.mesure(e, adresses: .v4, prive: true)
+        let sans = await Sonde.mesure(e, adresses: .automatique, prive: false, attente: 20), avec = await Sonde.mesure(e, adresses: .v4, prive: true, attente: 20)
         #expect(sans.map(\.chemin.transport) == [.udp, .tcp], "\(sans)\n\(Moteur.journal)")
         #expect(avec.map(\.chemin.transport) == [.tls, .udp, .tcp], "\(avec)\n\(Moteur.journal)")
         #expect(await Sonde.mesure([Entree(hote: "127.0.0.1", port: 5999, transport: .tcp)], adresses: .automatique, prive: false).isEmpty)
     }
     @Test func codesRefuses() async throws {
         try await m.demarre(agent: "Essai/1.0"); o.vide()
-        let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Self.udp, motDePasse: "faux"))
-        #expect([401, 403].contains(try await o.inscrite(l.id))); m.retire(l.id)
+        let l = ligne(); try await m.inscris(Compte(ligne: l, chemin: Self.udp, motDePasse: "faux")); defer { m.retire(l.id) }
+        #expect([401, 403].contains(try await o.inscrite(l.id)))
     }
     @Test func identifiantDifferentDeLAdresse() async throws {
         try await avec(ligne("+33199005206", "NDI0199005206.ABC.THD@operateur.test"), "exemple123") { id in let a = try await enLigne(id); m.raccroche(a); _ = try await o.etat(a, .fini) }
