@@ -1,0 +1,145 @@
+import Coeur
+import SwiftUI
+import VisionKit
+
+/// Ajouter une ligne : coller, scanner ou taper ses codes. L’appli trouve le reste.
+struct Connexion: View {
+    let premiere: Bool
+    private enum Etape { case accueil, main, essai, prete(Ligne, Int?), refusee, muette }
+    @Environment(Telephone.self) private var tel
+    @Environment(Donnees.self) private var donnees
+    @Environment(Navigation.self) private var nav
+    @Environment(\.dismiss) private var ferme
+    @State private var etape = Etape.accueil
+    @State private var codes = Codes()
+    @State private var serveur = ""
+    @State private var reglages = Reglages()
+    @State private var scanne = false
+    @State private var avance = false
+    @State private var travail: Task<Void, Never>?
+    @State private var manque: String?
+
+    var body: some View {
+        ZStack {
+            FondAppel(teinte: .connexion)
+            VStack(spacing: 0) {
+                HStack { if retourPossible { Button("Retour", systemImage: premiere || !estAccueil ? "chevron.left" : "xmark") { retour() }.labelStyle(.iconOnly).font(.headline).frame(width: 46, height: 46).glassEffect(.regular.interactive(), in: .circle) }; Spacer() }.frame(height: 50)
+                switch etape {
+                case .accueil: accueil
+                case .main: main
+                case .essai: VStack(spacing: 16) { Spacer(); ProgressView().controlSize(.large); Text("Je cherche ta ligne").font(.title.bold()); Text("L’appli essaie chaque façon de se connecter.").multilineTextAlignment(.center); Spacer() }
+                case let .prete(l, d): prete(l, d)
+                case .refusee: corrige("Codes refusés", "Le mot de passe d’une ligne n’est souvent pas celui de ton espace client. Cherche « SIP » ou « téléphonie » sur le site de ton opérateur.", serveurTrouve: true)
+                case .muette: corrige("Serveur introuvable", tel.reseau.ouvert ? "Aucun serveur n’a répondu. Vérifie son adresse. Certains opérateurs ne répondent que depuis leur propre réseau : essaie aussi en Wi-Fi chez toi." : "L’iPhone n’a pas internet.", serveurTrouve: false)
+                }
+            }.padding(.horizontal, 20).padding(.bottom, 12)
+        }
+        .foregroundStyle(.white).tint(.white).environment(\.colorScheme, .dark)
+        .sheet(isPresented: $scanne) { Scanner { t in scanne = false; lis(t) } }
+        .onAppear { if let c = nav.codes { nav.codes = nil; codes = c; essaie() } }
+        .onDisappear { travail?.cancel() }
+        .alert(manque ?? "", isPresented: Binding { manque != nil } set: { if !$0 { manque = nil } }) {}
+        .interactiveDismissDisabled(!estAccueil)
+    }
+    private var estAccueil: Bool { if case .accueil = etape { true } else { false } }
+    private var retourPossible: Bool { if case .prete = etape { false } else { !(premiere && estAccueil) } }
+    private func retour() { travail?.cancel(); if estAccueil { ferme() } else { withAnimation { etape = .accueil } } }
+
+    private var accueil: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            ZStack { Circle().fill(LinearGradient(colors: [Color(0x1048F0), Color(0x10B0FF)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 210, height: 210).glassEffect(.clear, in: .circle); Image(systemName: "phone.fill").font(.system(size: 58)).frame(width: 138, height: 138).glassEffect(.clear.tint(.white.opacity(0.16)), in: .circle) }.padding(.bottom, 24)
+            Text(premiere ? "Toutes tes lignes,\ndans ton iPhone" : "Ajouter une ligne").font(.largeTitle.bold()).multilineTextAlignment(.center)
+            Text("Colle les codes SIP de ton opérateur,\nquel qu’il soit. L’appli règle le reste.").multilineTextAlignment(.center)
+            Spacer()
+            // Le bouton d’Apple colle sans demander la permission à chaque fois.
+            PasteButton(payloadType: String.self) { l in let t = l.joined(separator: "\n"); Task { @MainActor in lis(t) } }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).controlSize(.extraLarge).tint(.white).foregroundStyle(Color(0x0F3F9E)).accessibilityIdentifier("coller")
+            HStack(spacing: 12) {
+                if DataScannerViewController.isSupported { verre("Scanner", "qrcode.viewfinder") { scanne = true } }
+                verre("À la main", "square.and.pencil") { codes = Codes(); serveur = ""; etape = .main }.accessibilityIdentifier("a-la-main")
+            }
+        }
+    }
+    private var main: some View {
+        VStack(spacing: 14) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    titre("Ajouter une ligne")
+                    carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", $serveur, id: "serveur") }
+                    Text("Ou choisis ton opérateur").fontWeight(.semibold)
+                    HStack { ForEach(Operateur.connus) { o in Button(o.nom) { serveur = o.serveur }.font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 42).glassEffect(serveur == o.serveur ? .regular.tint(.white.opacity(0.3)).interactive() : .regular.interactive(), in: .capsule) } }
+                    carte {
+                        Button { withAnimation { avance.toggle() } } label: { HStack { Text("Réglages avancés"); Spacer(); Image(systemName: avance ? "chevron.up" : "chevron.down") } }
+                        if avance {
+                            trait; champ("Nom d’authentification", $codes.identifiant); trait; champ("Numéro de la ligne", $codes.numero); trait
+                            HStack { Text("Transport"); Spacer(); Picker("Transport", selection: $reglages.transport) { Text("Automatique").tag(Transport?.none); ForEach(Transport.allCases) { Text($0.rawValue).tag(Transport?.some($0)) } } }; trait
+                            Toggle("Accepter un certificat privé", isOn: $reglages.certificatPrive)
+                        }
+                    }
+                }
+            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden)
+            blanc("Continuer") { codes.domaine = ""; codes.serveurs = serveur.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [Codes.hote(serveur)]; codes.range(); verifie() }.accessibilityIdentifier("continuer")
+        }
+    }
+    private func prete(_ l: Ligne, _ d: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            titre("Ta ligne répond")
+            carte { HStack { Text("Nom"); TextField("Nom", text: Binding { donnees.ligne(l.id)?.nom ?? l.nom } set: { v in donnees.change(l.id) { $0.nom = v } }).multilineTextAlignment(.trailing).fontWeight(.semibold).accessibilityIdentifier("nom-ligne") }; trait; HStack { Text("Icône"); Spacer(); Picker("Icône", selection: Binding { donnees.ligne(l.id)?.icone ?? l.icone } set: { v in donnees.change(l.id) { $0.icone = v } }) { ForEach(Icone.allCases, id: \.self) { Image(systemName: $0.rawValue).tag($0) } }.pickerStyle(.segmented).frame(width: 190) }; trait; dit("Numéro", l.affiche); trait; dit("Serveur", l.chemin?.hote ?? l.domaine) }
+            Text("Réglée toute seule").fontWeight(.semibold)
+            carte { dit("Codes", "Acceptés", coche: true); trait; dit("Connexion", l.chemin?.transport == .tls ? "Chiffrée" : l.chemin?.transport.rawValue ?? "SIP", coche: true); if let d { trait; dit("Délai", "\(d) ms", coche: true) } }
+            if l.chemin?.transport != .tls { Text("Ton opérateur ne chiffre pas cette ligne, comme pour la plupart des lignes fixes.").font(.subheadline) }
+            Spacer()
+            blanc("Ouvrir ma ligne") { if donnees.ligne(l.id)?.nom.trimmingCharacters(in: .whitespaces).isEmpty == true { donnees.change(l.id) { $0.nom = l.nom } }; tel.presente(); ferme() }.accessibilityIdentifier("ouvrir")
+        }
+    }
+    private func corrige(_ t: String, _ d: String, serveurTrouve: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    titre(t)
+                    carte { dit("Serveur", serveurTrouve ? "Trouvé" : "Muet", coche: serveurTrouve); if serveurTrouve { trait; dit("Identifiant et mot de passe", "Refusés", coche: false) } }
+                    Text("Corrige et réessaie").fontWeight(.semibold)
+                    carte { champ("Identifiant", $codes.utilisateur, id: "identifiant"); trait; HStack { Text("Mot de passe"); MotDePasse(texte: $codes.motDePasse).multilineTextAlignment(.trailing) }; trait; champ("Serveur", Binding { codes.serveurs.joined(separator: ", ") } set: { codes.serveurs = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }, vide: codes.domaine) }
+                    Text(d).font(.subheadline)
+                }
+            }.scrollIndicators(.hidden)
+            blanc("Réessayer") { codes.serveurs = codes.serveurs.map(Codes.hote).filter { !$0.isEmpty }; verifie() }
+        }
+    }
+
+    private func lis(_ t: String) { codes = Codes(texte: t); serveur = codes.serveurs.first ?? codes.domaine; verifie() }
+    private func verifie() {
+        guard codes.complets else { manque = "Il manque \(codes.manque.joined(separator: ", "))."; etape = .main; return }
+        essaie()
+    }
+    private func essaie() {
+        let nom = codes.nom.isEmpty ? (donnees.lignes.isEmpty ? "Maison" : donnees.lignes.count == 1 ? "Bureau" : "Ligne \(donnees.lignes.count + 1)") : codes.nom, c = codes, r = reglages
+        etape = .essai; tel.enInstallation = true
+        travail = Task {
+            let x = await tel.installe(c, nom: nom, icone: donnees.lignes.isEmpty ? .maison : .bureau, reglages: r)
+            guard !Task.isCancelled else { return }
+            withAnimation { switch x { case let .reussie(l, d): etape = .prete(l, d); case .refusee: etape = .refusee; case .muette: etape = .muette } }
+        }
+    }
+
+    private func titre(_ t: String) -> some View { Text(t).font(.largeTitle.bold()).frame(maxWidth: .infinity).padding(.vertical, 8) }
+    private func carte(@ViewBuilder _ v: () -> some View) -> some View { VStack(alignment: .leading, spacing: 13, content: v).padding(18).glassEffect(.regular, in: .rect(cornerRadius: 28)) }
+    private var trait: some View { Rectangle().fill(.white.opacity(0.18)).frame(height: 0.5) }
+    private func champ(_ t: String, _ b: Binding<String>, vide: String = "", id: String = "") -> some View { HStack { Text(t).layoutPriority(1); TextField(vide, text: b).multilineTextAlignment(.trailing).fontWeight(.semibold).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier(id) } }
+    private func dit(_ t: String, _ v: String, coche: Bool? = nil) -> some View { HStack { Text(t); Spacer(); Text(v).fontWeight(.semibold).lineLimit(1); if let coche { Image(systemName: coche ? "checkmark.circle.fill" : "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(coche ? Color.vertAppel : .white, coche ? .white : .red).font(.title3) } } }
+    private func blanc(_ t: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { Text(t).font(.headline).foregroundStyle(Color(0x0F3F9E)).frame(maxWidth: .infinity).frame(height: 58).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.tint(.white).interactive(), in: .capsule) }
+    private func verre(_ t: String, _ i: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { Label(t, systemImage: i).fontWeight(.semibold).frame(maxWidth: .infinity).frame(height: 54).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule) }
+}
+
+private struct Scanner: UIViewControllerRepresentable {
+    let lu: (String) -> Void
+    func makeUIViewController(context: Context) -> DataScannerViewController { let c = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true); c.delegate = context.coordinator; try? c.startScanning(); return c }
+    func updateUIViewController(_ c: DataScannerViewController, context: Context) { if !c.isScanning { try? c.startScanning() } }
+    func makeCoordinator() -> Suivi { Suivi(lu) }
+    final class Suivi: NSObject, DataScannerViewControllerDelegate {
+        let lu: (String) -> Void
+        private var fait = false
+        init(_ lu: @escaping (String) -> Void) { self.lu = lu }
+        func dataScanner(_ d: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) { for case let .barcode(b) in items { if !fait, let t = b.payloadStringValue { fait = true; lu(t) } } }
+    }
+}

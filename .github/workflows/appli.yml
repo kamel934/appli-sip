@@ -5,10 +5,6 @@ on:
     branches: [main]
 permissions:
   contents: read
-# Un nouvel envoi remplace la compilation en cours.
-concurrency:
-  group: ${{ github.ref }}
-  cancel-in-progress: true
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 jobs:
@@ -28,6 +24,7 @@ jobs:
           node-version: 24
       - run: node faux-operateur/essai.mjs
       - name: Essayer de vrais appels, avec un faux opérateur
+        timeout-minutes: 14
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout cle.pem -out cert.pem -subj /CN=operateur.test 2> /dev/null
           nohup node faux-operateur/operateur.mjs 5070 5080 cle.pem cert.pem > operateur.log 2>&1 &
@@ -46,3 +43,65 @@ jobs:
             moteur.log
             operateur.log
           retention-days: 3
+  appli:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Compiler
+        run: |
+          bash generer.sh > /dev/null
+          xcodebuild build-for-testing -project Ligne.xcodeproj -scheme Ligne -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > compiler.log 2>&1; code=$?
+          grep -E '(error|warning): ' compiler.log | grep -E 'error:|/(App|Essais|Moteur|Sources)/' | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -120
+          exit $code
+      - name: Photographier les écrans
+        run: |
+          UDID=$(xcrun simctl create essai com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max); echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID > /dev/null
+          xcrun simctl spawn $UDID defaults write -g AppleLanguages -array fr-FR; xcrun simctl spawn $UDID defaults write -g AppleLocale fr_FR
+          xcrun simctl shutdown $UDID; xcrun simctl boot $UDID; xcrun simctl bootstatus $UDID > /dev/null
+          A=app.lignesip.iphone; xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/Ligne.app
+          for p in microphone contacts camera; do xcrun simctl privacy $UDID grant $p $A || true; done
+          mkdir -p photos; i=0
+          for e in normal: normal:contacts normal:clavier normal:fiche normal:chercher normal:reglages normal:lignes normal:ligne normal:avance panne:diagnostic panne: reseau: sombre: sombre:fiche appel: deux: entrant: occupe: vide:; do
+            i=$((i+1)); d=${e%%:*}; p=${e#*:}
+            SIMCTL_CHILD_DEMO=$d SIMCTL_CHILD_PAGE=$p SIMCTL_CHILD_SANS_SYSTEME=1 xcrun simctl launch --terminate-running-process $UDID $A > /dev/null || echo "ne s’ouvre pas : $e"
+            sleep $([ $i = 1 ] && echo 8 || echo 3)
+            xcrun simctl io $UDID screenshot photos/$(printf %02d $i)-$d-${p:-accueil}.png > /dev/null 2>&1
+          done; ls photos | wc -l
+      - name: Essayer de bout en bout
+        if: ${{ !cancelled() }}
+        run: |
+          nohup node faux-operateur/operateur.mjs 5070 5080 > operateur.log 2>&1 &
+          xcodebuild test-without-building -project Ligne.xcodeproj -scheme Ligne -destination "id=$UDID" -derivedDataPath build -resultBundlePath essais.xcresult > essais.log 2>&1; code=$?
+          grep -E "Test Case.*(passed|failed)|error: |Introuvable" essais.log | sort -u | cut -c1-500 | head -60
+          xcrun xcresulttool export attachments --path essais.xcresult --output-path photos/essais > /dev/null 2>&1 || true
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: appli
+          path: |
+            photos
+            *.log
+          retention-days: 3
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fabriquer l’IPA, sans signature
+        run: |
+          bash generer.sh > /dev/null
+          xcodebuild build -project Ligne.xcodeproj -scheme Ligne -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > ipa.log 2>&1; code=$?
+          grep -E 'error: ' ipa.log | sed "s#$PWD/##" | sort -u | cut -c1-400 | head -80
+          [ $code = 0 ] || exit $code
+          mkdir Payload; cp -R build/Build/Products/Release-iphoneos/Ligne.app Payload/; zip -qr Ligne.ipa Payload; ls -la Ligne.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: Ligne.ipa
+          retention-days: 14

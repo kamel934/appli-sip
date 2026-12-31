@@ -1,0 +1,65 @@
+name: Ligne
+options:
+  bundleIdPrefix: app.lignesip
+  deploymentTarget: { iOS: "26.0" }
+  developmentLanguage: fr
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+packages:
+  Coeur: { path: . }
+  Moteur: { path: Moteur }
+targets:
+  Ligne:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: Coeur
+      - package: Moteur
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lignesip.iphone
+        # SwiftUI compose parfois une vue depuis un autre fil que le principal ; Swift arrêterait alors l’appli. Le contrôle à la compilation reste entier.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-dynamic-actor-isolation
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ligne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr]
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: { UIColorName: Fond }
+        UIBackgroundModes: [audio, voip]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSUserActivityTypes: [INStartCallIntent]
+        CFBundleURLTypes: [{ CFBundleURLName: app.lignesip, CFBundleURLSchemes: [sip, lignesip] }]
+        NSMicrophoneUsageDescription: Pour que la personne que tu appelles t’entende.
+        NSCameraUsageDescription: Pour scanner le QR code de ta ligne.
+        NSContactsUsageDescription: Pour afficher les noms et appeler d’un toucher. Tes contacts restent dans l’iPhone.
+        NSLocalNetworkUsageDescription: Pour joindre un standard téléphonique installé chez toi ou au bureau.
+  LigneEssais:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Essais]
+    dependencies:
+      - target: Ligne
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lignesip.iphone.essais
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  Ligne:
+    build: { targets: { Ligne: all, LigneEssais: [test] } }
+    test: { targets: [LigneEssais] }

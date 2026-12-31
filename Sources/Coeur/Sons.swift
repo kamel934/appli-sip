@@ -15,6 +15,10 @@ public enum Sons {
                 e.append(Int16(f.reduce(0) { $0 + sin(2 * .pi * $1 * t) } * force * doux * 32767 / Double(max(1, f.count))))
             }
         }
+        return wav(e)
+    }
+    /// Des échantillons à 16 kHz, dans un fichier que tout le monde sait lire.
+    public static func wav(_ e: [Int16]) -> Data {
         var d = Data()
         func mot<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         d.append(Data("RIFF".utf8)); mot(UInt32(36 + e.count * 2)); d.append(Data("WAVEfmt ".utf8)); mot(UInt32(16)); mot(UInt16(1)); mot(UInt16(1)); mot(UInt32(rythme)); mot(UInt32(rythme * 2)); mot(UInt16(2)); mot(UInt16(16))

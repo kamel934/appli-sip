@@ -1,0 +1,63 @@
+import Network
+import XCTest
+
+/// L’appli entière, avec le faux opérateur de `faux-operateur/` à côté. Aucun vrai compte, aucun vrai numéro.
+final class Parcours: XCTestCase {
+    private var app = XCUIApplication()
+    override func setUp() { continueAfterFailure = false }
+
+    private func ouvre() {
+        app.launchEnvironment = ["DEMO": "sip", "SANS_SYSTEME": "1"]
+        app.launch()
+    }
+    private func vois(_ e: XCUIElement, _ s: Double = 10, _ quoi: String = "", ligne: UInt = #line) { XCTAssertTrue(e.waitForExistence(timeout: s), "Introuvable : \(quoi.isEmpty ? e.description : quoi)\n\(app.debugDescription.prefix(6000))", line: ligne) }
+    private func dit(_ t: String, _ s: Double = 10, ligne: UInt = #line) { vois(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch, s, t, ligne: ligne) }
+    private func photo(_ n: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
+
+    private func commande(_ c: String) -> String {
+        let k = NWConnection(host: "127.0.0.1", port: 5080, using: .tcp), fini = expectation(description: c)
+        nonisolated(unsafe) var tout = Data()
+        func lis() { k.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { d, _, f, e in if let d { tout.append(d) }; if f || e != nil { fini.fulfill() } else { lis() } } }
+        k.start(queue: .global()); k.send(content: Data("GET /\(c) HTTP/1.0\r\nHost: x\r\n\r\n".utf8), completion: .contentProcessed { _ in }); lis()
+        wait(for: [fini], timeout: 5); k.cancel()
+        return String(decoding: tout, as: UTF8.self)
+    }
+    private func journal(_ t: String, ligne: UInt = #line) { for _ in 0..<40 { if commande("journal").contains(t) { return }; usleep(150_000) }; XCTFail("Le faux opérateur n’a jamais vu « \(t) »\n\(commande("journal"))", line: ligne) }
+
+    private func connecte(_ mdp: String = "secret1") {
+        vois(app.buttons["a-la-main"]); app.buttons["a-la-main"].tap()
+        vois(app.textFields["identifiant"]); app.textFields["identifiant"].tap(); app.textFields["identifiant"].typeText("1001")
+        app.secureTextFields["mdp"].tap(); app.secureTextFields["mdp"].typeText(mdp)
+        app.textFields["serveur"].tap(); app.textFields["serveur"].typeText("127.0.0.1:5070")
+        app.buttons["continuer"].tap()
+    }
+    private func pret() { ouvre(); connecte(); dit("Ta ligne répond", 25); photo("ligne prête"); app.buttons["ouvrir"].tap(); vois(app.navigationBars["Appels"]) }
+    private func compose(_ n: String) { app.tabBars.buttons["Clavier"].tap(); for c in n { app.buttons["touche-\(c)"].tap() }; app.buttons["appeler"].tap() }
+
+    func testCodesRefuses() { ouvre(); connecte("faux"); dit("Codes refusés", 25); photo("codes refusés") }
+
+    func testAppeler() {
+        pret(); compose("0639984107")
+        vois(app.staticTexts["appel-nom"]); XCTAssertEqual(app.staticTexts["appel-nom"].label, "Nadia Ferhat")
+        dit("0:0", 12); photo("en appel")
+        app.buttons["appel-Attente"].tap(); dit("En attente"); journal("\"attente\""); app.buttons["appel-Attente"].tap(); journal("\"reprise\"")
+        app.buttons["appel-Clavier"].tap(); app.buttons["touche-5"].tap(); journal("\"touche\":\"5\""); app.buttons["Masquer le clavier"].tap()
+        app.buttons["noter"].tap(); let t = app.textViews["note-appel"].exists ? app.textViews["note-appel"] : app.textFields["note-appel"]; vois(t); t.typeText("Rendez-vous mardi"); photo("note en appel"); app.buttons["Fermer la note"].tap()
+        app.buttons["reduire"].tap(); vois(app.otherElements["appel-reduit"].exists ? app.otherElements["appel-reduit"] : app.staticTexts["Nadia Ferhat"].firstMatch); photo("appel réduit"); app.staticTexts["Nadia Ferhat"].firstMatch.tap()
+        vois(app.buttons["raccrocher"]); app.buttons["raccrocher"].tap(); journal("\"fin\"")
+        app.tabBars.buttons["Appels"].tap(); vois(app.staticTexts["Nadia Ferhat"]); photo("dans la liste")
+        app.staticTexts["Nadia Ferhat"].tap(); vois(app.staticTexts["Rendez-vous mardi"]); photo("fiche")
+    }
+    func testOccupe() { pret(); compose("0199000002"); dit("Occupé", 12); photo("occupé"); app.buttons["fermer"].tap(); app.tabBars.buttons["Appels"].tap(); dit("Occupé") }
+    /// L’opérateur refuse 0199000006 et accepte +33199000006 : l’appli doit le trouver seule.
+    func testFormatAppris() { pret(); compose("0199000006"); dit("0:0", 15); app.buttons["raccrocher"].tap() }
+    func testRecevoir() {
+        pret(); _ = commande("appelle?vers=1001&de=%2B33465712036&nom=")
+        vois(app.buttons["repondre"], 12); XCTAssertEqual(app.staticTexts["appel-nom"].label, "Maman"); photo("appel reçu"); app.buttons["repondre"].tap(); journal("décroché"); dit("0:0")
+        _ = commande("raccroche"); vois(app.navigationBars["Appels"])
+        _ = commande("appelle?vers=1001&de=%2B33465712036&nom="); vois(app.buttons["refuser"], 12); app.buttons["refuser"].tap(); journal("\"code\":603")
+        // Un numéro du démarchage ne sonne jamais.
+        _ = commande("efface"); _ = commande("appelle?vers=1001&de=%2B33162014472&nom="); journal("\"code\":603"); XCTAssertFalse(app.buttons["repondre"].exists)
+        dit("Refusé"); photo("après les appels reçus")
+    }
+}
