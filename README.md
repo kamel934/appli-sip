@@ -1,4 +1,4 @@
-# Appli SIP pour iPhone
+# Alovo
 
 Un téléphone par internet pour iPhone, qui marche avec tous les opérateurs donnant des codes SIP. Swift, SwiftUI, Liquid Glass d’iOS 26 et moteur [PJSIP](https://www.pjsip.org).
 

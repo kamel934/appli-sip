@@ -49,7 +49,7 @@ struct Connexion: View {
     private var accueil: some View {
         VStack(spacing: 12) {
             Spacer()
-            ZStack { Circle().fill(LinearGradient(colors: [Color(0x1048F0), Color(0x10B0FF)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 210, height: 210).glassEffect(.clear, in: .circle); Image(systemName: "phone.fill").font(.system(size: 58)).frame(width: 138, height: 138).glassEffect(.clear.tint(.white.opacity(0.16)), in: .circle) }.padding(.bottom, 24)
+            Image("Logo").resizable().frame(width: 148, height: 148).clipShape(.rect(cornerRadius: 34, style: .continuous)).shadow(color: .black.opacity(0.3), radius: 24, y: 12).accessibilityLabel("Alovo").padding(.bottom, 28)
             Text(premiere ? "Toutes tes lignes,\ndans ton iPhone" : "Ajouter une ligne").font(.largeTitle.bold()).multilineTextAlignment(.center)
             Text("Colle les codes SIP de ton opérateur,\nquel qu’il soit. L’appli règle le reste.").multilineTextAlignment(.center)
             Spacer()

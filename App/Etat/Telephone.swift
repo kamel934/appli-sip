@@ -80,7 +80,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
     func demarre() async {
         guard !demo else { return }
         note("Appli ouverte")
-        do { try await moteur.demarre(agent: "Ligne/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")") } catch { note("Le moteur ne démarre pas"); return }
+        do { try await moteur.demarre(agent: "Alovo/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")") } catch { note("Le moteur ne démarre pas"); return }
         for l in donnees.lignes { connecte(l.id) }
     }
     func note(_ t: String) { journal.insert((.now, t), at: 0); if journal.count > 80 { journal.removeLast() } }
@@ -133,7 +133,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, muette }
         return await withCheckedContinuation { k in
             attentes[id] = (essai, k)
             Task {
-                do { try await moteur.demarre(agent: "Ligne"); try await moteur.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp, clePassage: cle)) } catch { reponds(id, 503, essai); return }
+                do { try await moteur.demarre(agent: "Alovo"); try await moteur.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp, clePassage: cle)) } catch { reponds(id, 503, essai); return }
                 try? await Task.sleep(for: .seconds(8))
                 reponds(id, 408, essai)
             }
