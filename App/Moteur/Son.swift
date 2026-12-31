@@ -52,23 +52,12 @@ import Observation
         let voix = AVSpeechSynthesizer(), u = AVSpeechUtterance(string: t)
         u.voice = AVSpeechSynthesisVoice(language: "fr-FR")
         let tout = Echantillons()
-        let fini: Bool = await withTaskGroup(of: Bool.self) { g in
-            g.addTask { @MainActor in
-                await withCheckedContinuation { c in
-                    let fin = UneFois(c)
-                    voix.write(u) { b in
-                        guard let p = b as? AVAudioPCMBuffer, p.frameLength > 0 else { return fin.rends() }
-                        tout.ajoute(p)
-                    }
-                }
-                return true
-            }
-            g.addTask { try? await Task.sleep(for: .seconds(5)); return false }
-            let r = await g.next() ?? false
-            if !r { voix.stopSpeaking(at: .immediate) }
-            g.cancelAll()
-            return r
+        let fini = await withCheckedContinuation { c in
+            let fin = UneFois(c)
+            voix.write(u) { @Sendable b in if let p = b as? AVAudioPCMBuffer, p.frameLength > 0 { tout.ajoute(p) } else { fin.rends(true) } }
+            Task { try? await Task.sleep(for: .seconds(5)); fin.rends(false) }
         }
+        if !fini { voix.stopSpeaking(at: .immediate) }
         let e = tout.tous
         return fini && e.count > 8000 ? Sons.wav(e) : nil
     }
@@ -89,9 +78,9 @@ private extension Optional where Wrapped == SystemSoundID { var orZero: SystemSo
 
 private nonisolated final class UneFois: @unchecked Sendable {
     private let v = NSLock()
-    private var c: CheckedContinuation<Void, Never>?
-    init(_ c: CheckedContinuation<Void, Never>) { self.c = c }
-    func rends() { let k = v.withLock { let k = c; c = nil; return k }; k?.resume() }
+    private var c: CheckedContinuation<Bool, Never>?
+    init(_ c: CheckedContinuation<Bool, Never>) { self.c = c }
+    func rends(_ oui: Bool) { let k = v.withLock { let k = c; c = nil; return k }; k?.resume(returning: oui) }
 }
 /// Ramène ce que dit la voix d’iOS à 16 kHz.
 private nonisolated final class Echantillons: @unchecked Sendable {
