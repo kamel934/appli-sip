@@ -1,0 +1,10 @@
+build/
+.build/
+.swiftpm/
+*.xcodeproj/
+App/Info.plist
+*.ipa
+*.pem
+*.log
+.DS_Store
+node_modules/

@@ -1,0 +1,73 @@
+import Foundation
+
+/// Un point d’entrée possible chez l’opérateur.
+public struct Entree: Hashable, Sendable {
+    public var hote: String
+    public var port: Int
+    public var transport: Transport
+    public init(hote: String, port: Int, transport: Transport) { self.hote = hote; self.port = port; self.transport = transport }
+}
+
+public enum Chemins {
+    /// Ce qu’il faut sonder. Le chiffrement d’abord, puis UDP : chez certains opérateurs, TCP répond mais les appels reçus n’arrivent jamais.
+    public static func entrees(serveurs: [String], domaine: String, transport: Transport?) -> [Entree] {
+        let hotes = serveurs.isEmpty ? [domaine] : serveurs
+        return hotes.filter { !$0.isEmpty }.flatMap { h -> [Entree] in
+            let (nom, port) = separe(h)
+            return (transport.map { [$0] } ?? [.tls, .udp, .tcp]).map { Entree(hote: nom, port: port ?? $0.port, transport: $0) }
+        }
+    }
+    public static func separe(_ h: String) -> (String, Int?) {
+        if h.hasPrefix("["), let f = h.firstIndex(of: "]") { return (String(h[h.index(after: h.startIndex)..<f]), Int(h[h.index(after: f)...].dropFirst())) }
+        let m = h.split(separator: ":")
+        return m.count == 2 ? (String(m[0]), Int(m[1])) : (h, nil)
+    }
+
+    /// Les réponses obtenues, de la meilleure à la moins bonne.
+    public static func range(_ l: [(chemin: Chemin, delai: Double)]) -> [(chemin: Chemin, delai: Double)] {
+        let rang: [Transport: Int] = [.tls: 0, .udp: 1, .tcp: 2]
+        return l.sorted { ($0.chemin.transport == $1.chemin.transport ? 0 : rang[$0.chemin.transport]! - rang[$1.chemin.transport]!, $0.delai) < (0, $1.delai) }
+    }
+
+    /// Une question sans conséquence, à laquelle tout serveur SIP répond.
+    public static func question(_ e: Entree, local: String, jeton: String) -> String {
+        let h = e.hote.contains(":") ? "[\(e.hote)]" : e.hote
+        return ["OPTIONS sip:\(h):\(e.port) SIP/2.0", "Via: SIP/2.0/\(e.transport.rawValue) \(local);rport;branch=z9hG4bK\(jeton)", "Max-Forwards: 70", "From: <sip:essai@\(h)>;tag=\(jeton)", "To: <sip:\(h)>", "Call-ID: \(jeton)", "CSeq: 1 OPTIONS", "Contact: <sip:essai@\(local)>", "Accept: application/sdp", "Content-Length: 0", "", ""].joined(separator: "\r\n")
+    }
+    public static func estUneReponse(_ d: Data) -> Bool { d.starts(with: Data("SIP/2.0 ".utf8)) }
+}
+
+/// Pourquoi un appel n’a pas abouti, dit simplement.
+public enum Echec: String, Codable, Sendable {
+    case occupe, inexistant, refus, reseau, absent, panne
+    public init(code: Int) {
+        self = switch code {
+        case 486, 600: .occupe
+        case 404, 410, 484, 604: .inexistant
+        case 401, 402, 403, 407, 488, 603, 606: .refus
+        case 408, 480, 487: .absent
+        case 502, 503: .panne
+        default: code >= 500 ? .panne : .refus
+        }
+    }
+    public var titre: String {
+        switch self {
+        case .occupe: "Occupé"
+        case .inexistant: "Numéro inexistant"
+        case .refus: "Refusé par l’opérateur"
+        case .reseau: "Pas d’internet"
+        case .absent: "Pas de réponse"
+        case .panne: "L’opérateur ne répond pas"
+        }
+    }
+    public var conseil: String {
+        switch self {
+        case .occupe: "La personne est déjà en ligne."
+        case .inexistant: "Vérifie les chiffres, puis recommence."
+        case .refus: "Cette ligne ne peut pas appeler ce numéro."
+        case .reseau: "Vérifie le Wi-Fi ou la 4G, ou passe par ton forfait."
+        case .absent: "La personne n’a pas décroché."
+        case .panne: "Réessaie dans un instant, ou passe par ton forfait."
+        }
+    }
+}

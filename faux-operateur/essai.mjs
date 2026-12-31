@@ -1,0 +1,20 @@
+// Vérifie le faux opérateur lui-même, avec un petit téléphone écrit à part.
+import dgram from 'node:dgram'; import { createHash } from 'node:crypto'; import { spawn } from 'node:child_process'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url';
+const S = 15070, C = 15080, p = spawn(process.execPath, [fileURLToPath(new URL('operateur.mjs', import.meta.url)), S, C], { stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise(ok => p.stdout.once('data', ok));
+const md5 = t => createHash('md5').update(t).digest('hex'), u = dgram.createSocket('udp4'), rtp = dgram.createSocket('udp4'), file = []; let attend = null; u.on('message', m => { file.push(m.toString()); attend?.(); }); await new Promise(ok => u.bind(0, '127.0.0.1', ok)); await new Promise(ok => rtp.bind(0, '127.0.0.1', ok));
+const moi = u.address().port, envoie = t => u.send(t, S, '127.0.0.1'), recois = async test => { const fin = Date.now() + 3000; for (;;) { const i = file.findIndex(t => test.test(t)); if (i >= 0) return file.splice(i, 1)[0]; assert(Date.now() < fin, 'rien reçu : ' + test); await new Promise(ok => { attend = ok; setTimeout(ok, 100); }); } }, commande = async c => (await fetch(`http://127.0.0.1:${C}/${c}`)).json();
+let n = 0; const req = (m, uri, id, plus = [], corps = '', vers = '<sip:1001@operateur.test>') => [`${m} ${uri} SIP/2.0`, `Via: SIP/2.0/UDP 127.0.0.1:${moi};rport;branch=z9hG4bK${++n}`, 'From: <sip:1001@operateur.test>;tag=a', `To: ${vers}`, `Call-ID: ${id}`, `CSeq: ${n} ${m}`, `Contact: <sip:1001@127.0.0.1:${moi}>`, ...plus, `Content-Length: ${corps.length}`, '', corps].join('\r\n');
+const signe = (r, m, uri, mdp = 'secret1') => { const nonce = /nonce="([^"]+)"/.exec(r)[1], h = md5(`${md5(`1001:operateur.test:${mdp}`)}:${nonce}:00000001:x:auth:${md5(`${m}:${uri}`)}`); return `${m === 'REGISTER' ? '' : 'Proxy-'}Authorization: Digest username="1001", realm="operateur.test", nonce="${nonce}", uri="${uri}", response="${h}", qop=auth, nc=00000001, cnonce="x"`; };
+try {
+  const R = 'sip:operateur.test'; envoie(req('REGISTER', R, 'r1')); let r = await recois(/^SIP\/2.0 401/); envoie(req('REGISTER', R, 'r1', [signe(r, 'REGISTER', R, 'faux')])); await recois(/^SIP\/2.0 403/);
+  envoie(req('REGISTER', R, 'r1', [signe(r, 'REGISTER', R)])); r = await recois(/^SIP\/2.0 200/); assert.match(r, /expires=300/); assert.deepEqual((await commande('etat')).inscrits, ['1001']);
+  const offre = `v=0\r\nc=IN IP4 127.0.0.1\r\nm=audio ${rtp.address().port} RTP/AVP 8 101\r\na=rtpmap:101 telephone-event/8000\r\n`, U = 'sip:0199000001@operateur.test', vers = `<${U}>`;
+  envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp'], offre, vers)); r = await recois(/^SIP\/2.0 407/); envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp', signe(r, 'INVITE', U)], offre, vers)); await recois(/^SIP\/2.0 180/); r = await recois(/^SIP\/2.0 200/);
+  const port = +/m=audio (\d+)/.exec(r)[1], echo = new Promise(ok => rtp.once('message', ok)), voix = Buffer.alloc(172); voix[0] = 0x80; voix[1] = 8; rtp.send(voix, port, '127.0.0.1'); assert.equal((await echo).length, 172);
+  const t = Buffer.alloc(16); t[0] = 0x80; t[1] = 101; t.writeUInt32BE(7, 4); t[12] = 5; rtp.send(t, port, '127.0.0.1'); rtp.send(t, port, '127.0.0.1');
+  const lui = /To: (.+)/.exec(r)[1]; envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp'], offre + 'a=sendonly\r\n', lui)); assert.match(await recois(/^SIP\/2.0 200/), /a=recvonly/);
+  envoie(req('REFER', U, 'i1', ['Refer-To: <sip:1002@operateur.test>'], '', lui)); await recois(/^SIP\/2.0 202/); assert.match(await recois(/^NOTIFY/), /200 OK/); envoie(req('BYE', U, 'i1', [], '', lui)); await recois(/^SIP\/2.0 200/);
+  await commande('appelle?de=0639984107&nom=Nadia'); r = await recois(/^INVITE/); assert.match(r, /From: "Nadia"/);
+  const j = await commande('journal'); assert.equal(j.filter(x => x.quoi === 'touche' && x.touche === '5').length, 1); for (const x of ['codes refusés', 'inscrit', 'décroché', 'attente', 'transfert', 'fin']) assert(j.some(y => y.quoi === x), x);
+  console.log('Faux opérateur : tout marche');
+} finally { p.kill(); u.close(); rtp.close(); }
