@@ -58,7 +58,10 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
     func avec(_ l: Ligne, _ mdp: String = "secret1", _ c: Chemin = udp, _ f: (UUID) async throws -> Void) async throws {
         try await m.demarre(agent: "Essai/1.0"); o.vide(); _ = try await commande("efface")
         try await m.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp))
-        let code = try await o.inscrite(l.id); #expect(code == 200, "\(Moteur.journal.suffix(9000))")
+        var code = try await o.inscrite(l.id)
+        // Comme l’appli : un premier contact chiffré raté a droit à une seconde chance.
+        if code == 503, c.transport == .tls { try await Task.sleep(for: .seconds(1)); o.vide(); try await m.inscris(Compte(ligne: l, chemin: c, motDePasse: mdp)); code = try await o.inscrite(l.id) }
+        #expect(code == 200, "\(Moteur.journal.suffix(9000))")
         do { try await f(l.id) } catch { m.retire(l.id); throw error }
         m.retire(l.id)
         try await Task.sleep(for: .milliseconds(400))

@@ -50,6 +50,7 @@ jobs:
           nohup node faux-operateur/operateur.mjs 5070 5080 cle.pem cert.pem > operateur.log 2>&1 &
           UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-27")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "iPhone : $UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
           cd Moteur
           code=0; xcodebuild test -scheme Moteur -destination "id=$UDID" -derivedDataPath ../build COMPILER_INDEX_STORE_ENABLE=NO > ../moteur.log 2>&1 || code=$?
           grep -E '(Moteur|Tests)/.*(error|warning):' ../moteur.log | sort -u | head -80

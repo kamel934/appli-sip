@@ -136,6 +136,13 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
     }
     /// Le code de l’opérateur, ou 408 s’il se tait.
     private func essaie(_ l: Ligne, _ c: Chemin, _ mdp: String, _ cle: String) async -> Int {
+        let code = await unEssai(l, c, mdp, cle)
+        // Un premier contact chiffré peut rater sans raison : on insiste une fois plutôt que de passer en clair.
+        guard code == 503, c.transport == .tls, !Task.isCancelled else { return code }
+        try? await Task.sleep(for: .seconds(1))
+        return Task.isCancelled ? code : await unEssai(l, c, mdp, cle)
+    }
+    private func unEssai(_ l: Ligne, _ c: Chemin, _ mdp: String, _ cle: String) async -> Int {
         let id = l.id
         reponds(id, 0)
         essais += 1
