@@ -41,7 +41,7 @@ final class Parcours: XCTestCase {
         vois(app.staticTexts["appel-nom"]); XCTAssertEqual(app.staticTexts["appel-nom"].label, "Nadia Ferhat")
         dit("0:0", 12); photo("en appel")
         app.buttons["appel-Attente"].tap(); dit("En attente"); journal("\"attente\""); app.buttons["appel-Attente"].tap(); journal("\"reprise\"")
-        app.buttons["appel-Clavier"].tap(); app.buttons["touche-5"].tap(); journal("\"touche\":\"5\""); app.buttons["Masquer le clavier"].tap()
+        app.buttons["appel-Clavier"].tap(); app.buttons["appel-touche-5"].tap(); journal("\"touche\":\"5\""); app.buttons["Masquer le clavier"].tap()
         app.buttons["noter"].tap(); let t = app.textViews["note-appel"].exists ? app.textViews["note-appel"] : app.textFields["note-appel"]; vois(t); t.typeText("Rendez-vous mardi"); photo("note en appel"); app.buttons["Fermer la note"].tap()
         app.buttons["reduire"].tap(); vois(app.otherElements["appel-reduit"].exists ? app.otherElements["appel-reduit"] : app.staticTexts["Nadia Ferhat"].firstMatch); photo("appel réduit"); app.staticTexts["Nadia Ferhat"].firstMatch.tap()
         vois(app.buttons["raccrocher"]); app.buttons["raccrocher"].tap(); journal("\"fin\"")

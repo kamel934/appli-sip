@@ -46,7 +46,7 @@ struct Diagnostic: View {
     @Environment(Donnees.self) private var donnees
     @Environment(Carnet.self) private var carnet
     @Environment(Navigation.self) private var nav
-    @State private var notifications = "?"
+    @State private var notifications = "Vérification…"
     var body: some View {
         List {
             ForEach(tel.enPanne) { l in Section { VStack(alignment: .leading, spacing: 8) { Label("\(l.nom) ne marche pas", systemImage: "exclamationmark.triangle").fontWeight(.semibold).foregroundStyle(.red); Text(tel.etat(l.id) == .refusee ? "L’opérateur refuse ses codes." : "Son serveur ne répond pas.").font(.subheadline).foregroundStyle(.secondary); Button { nav.va(.ligne(l.id)) } label: { Text("Voir et réparer").fontWeight(.semibold).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large) } } }

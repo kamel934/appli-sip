@@ -17,6 +17,8 @@ struct Clavier: View {
             Group {
                 if !trouves.isEmpty {
                     List { Section(trouves.count == 1 ? "1 personne trouvée" : "\(trouves.count) personnes trouvées") { ForEach(trouves.prefix(12)) { x in RangPersonne(personne: x.personne, numero: x.numero, nom: surligne(x)) } } }.scrollContentBackground(.hidden).listSectionSpacing(.compact).environment(\.defaultMinListRowHeight, 40)
+                        // La liste s’efface en douceur au-dessus du numéro.
+                        .mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36) }).padding(.bottom, 6)
                 } else { Spacer(minLength: 0) }
             }.frame(maxHeight: .infinity)
             Text(Numeros.enTapant(t).isEmpty ? " " : Numeros.enTapant(t)).font(.system(size: 34, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 24).accessibilityIdentifier("tape")
@@ -82,6 +84,6 @@ private struct Touche: View {
         }
         .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in if chiffre == "0" || chiffre == "1" { longue = true; long(chiffre) } })
-        .accessibilityLabel(String(chiffre)).accessibilityIdentifier("touche-\(chiffre)")
+        .accessibilityLabel(String(chiffre)).accessibilityIdentifier("\(clair ? "appel-" : "")touche-\(chiffre)")
     }
 }

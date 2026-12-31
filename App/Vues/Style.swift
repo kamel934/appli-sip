@@ -38,7 +38,7 @@ struct Pastille: View {
     init(ligne: Ligne, taille: CGFloat = 40) { teinte = .ligne(ligne.icone); image = ligne.icone.rawValue + (ligne.icone == .mobile ? "" : ".fill"); self.taille = taille }
     init(nom: String, personne: Personne?, numero: String = "", refuse: Bool = false, taille: CGFloat = 40) {
         self.taille = taille
-        if refuse { teinte = .ardoise; image = "hand.raised.fill" } else if let p = personne { teinte = .pour(p.nom); texte = p.societe ? "" : p.initiales; image = p.societe || p.initiales.isEmpty ? (p.societe ? "building.2.fill" : "person.fill") : nil } else { teinte = .ardoise; image = Numeros.estMasque(numero) ? "eye.slash.fill" : "person.fill" }
+        if refuse, personne == nil { teinte = .ardoise; image = "hand.raised.fill" } else if let p = personne { teinte = .pour(p.nom); texte = p.societe ? "" : p.initiales; image = p.societe || p.initiales.isEmpty ? (p.societe ? "building.2.fill" : "person.fill") : nil } else { teinte = .ardoise; image = Numeros.estMasque(numero) ? "eye.slash.fill" : "person.fill" }
     }
     var body: some View {
         Circle().fill(teinte.base)

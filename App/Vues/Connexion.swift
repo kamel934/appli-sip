@@ -11,6 +11,7 @@ struct Connexion: View {
     @Environment(Navigation.self) private var nav
     @Environment(\.dismiss) private var ferme
     @State private var etape = Etape.accueil
+    @State private var rienAColler = false
     @State private var codes = Codes()
     @State private var serveur = ""
     @State private var reglages = Reglages()
@@ -52,8 +53,8 @@ struct Connexion: View {
             Text(premiere ? "Toutes tes lignes,\ndans ton iPhone" : "Ajouter une ligne").font(.largeTitle.bold()).multilineTextAlignment(.center)
             Text("Colle les codes SIP de ton opérateur,\nquel qu’il soit. L’appli règle le reste.").multilineTextAlignment(.center)
             Spacer()
-            // Le bouton d’Apple colle sans demander la permission à chaque fois.
-            PasteButton(payloadType: String.self) { l in let t = l.joined(separator: "\n"); Task { @MainActor in lis(t) } }.labelStyle(.titleAndIcon).buttonBorderShape(.capsule).controlSize(.extraLarge).tint(.white).foregroundStyle(Color(0x0F3F9E)).accessibilityIdentifier("coller")
+            blanc("Coller mes codes") { if let t = UIPasteboard.general.string, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lis(t) } else { rienAColler = true } }.accessibilityIdentifier("coller")
+                .alert("Rien à coller", isPresented: $rienAColler) {} message: { Text("Copie d’abord les codes SIP donnés par ton opérateur, puis reviens ici. Si iOS demande, choisis Autoriser.") }
             HStack(spacing: 12) {
                 if DataScannerViewController.isSupported { verre("Scanner", "qrcode.viewfinder") { scanne = true } }
                 verre("À la main", "square.and.pencil") { codes = Codes(); serveur = ""; etape = .main }.accessibilityIdentifier("a-la-main")

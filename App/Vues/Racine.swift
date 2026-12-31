@@ -15,7 +15,7 @@ struct Racine: View {
                     Tab("Appels", systemImage: "phone.fill", value: Onglet.appels) { pile(.appels) { Appels() } }.badge(donnees.appels.count { !$0.vu })
                     Tab("Contacts", systemImage: "person.fill", value: Onglet.contacts) { pile(.contacts) { Contacts() } }
                     Tab("Clavier", systemImage: "circle.grid.3x3.fill", value: Onglet.clavier) { pile(.clavier) { Clavier() } }
-                    Tab(value: Onglet.recherche, role: .search) { pile(.recherche) { Chercher() } }
+                    Tab("Recherche", systemImage: "magnifyingglass", value: Onglet.recherche) { pile(.recherche) { Chercher() } }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .modifier(Reduit(actif: !tel.appels.isEmpty && !tel.deplie))

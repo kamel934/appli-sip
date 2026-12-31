@@ -8,8 +8,8 @@ struct Contacts: View {
         Dictionary(grouping: carnet.gens) { p in p.nom.first.map { $0.isLetter ? Recherche.net(String($0)).uppercased() : "#" } ?? "#" }.sorted { ($0.key == "#" ? "ZZ" : $0.key) < ($1.key == "#" ? "ZZ" : $1.key) }.map { ($0.key, $0.value) }
     }
     var body: some View {
-        List { ForEach(lettres, id: \.0) { l in Section(l.0) { ForEach(l.1) { RangPersonne(personne: $0) } }.sectionIndexLabel(l.0) } }
-            .listStyle(.plain)
+        List { ForEach(lettres, id: \.0) { l in Section { ForEach(l.1) { RangPersonne(personne: $0) } } header: { Text(l.0).padding(.vertical, -4) }.sectionIndexLabel(l.0) } }
+            .listStyle(.plain).listSectionSpacing(0).environment(\.defaultMinListHeaderHeight, 0)
             .overlay {
                 if !carnet.ouvert { ContentUnavailableView { Label("Tes contacts", systemImage: "person.crop.circle") } description: { Text("Pour voir les noms et appeler d’un toucher. Ils restent dans ton iPhone.") } actions: { Button("Afficher mes contacts") { if carnet.acces == .notDetermined { Task { await carnet.demande() } } else { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } }.buttonStyle(.glassProminent) } } else if carnet.gens.isEmpty { ContentUnavailableView("Aucun contact", systemImage: "person", description: Text("Ajoute quelqu’un avec le bouton +.")) }
             }
@@ -78,6 +78,6 @@ struct Chercher: View {
             }
         }
         .overlay { if q.isEmpty { ContentUnavailableView("Chercher", systemImage: "magnifyingglass", description: Text("Un nom, un numéro ou un mot de tes notes.")) } else if gens.isEmpty, notes.isEmpty, appels.isEmpty, chiffres.count < 3 { ContentUnavailableView.search(text: q) } }
-        .navigationTitle("Chercher").searchable(text: $nav.recherche, prompt: "Nom, numéro ou note")
+        .navigationTitle("Recherche").searchable(text: $nav.recherche, placement: .navigationBarDrawer(displayMode: .always), prompt: "Nom, numéro ou note")
     }
 }
