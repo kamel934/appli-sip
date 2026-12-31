@@ -5,22 +5,27 @@ import Network
 
 /// Pose la même petite question à toutes les entrées possibles d’un opérateur, en même temps, et garde celles qui répondent. Bien plus rapide que d’attendre l’échec de chaque inscription.
 public enum Sonde {
-    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 4) async -> [(chemin: Chemin, delai: Double)] {
+    public static func mesure(_ entrees: [Entree], adresses: Adresses, prive: Bool, attente: Double = 4, sursis: Double = 0.7) async -> [(chemin: Chemin, delai: Double)] {
         let prefixe = await prefixe()
         let r = await withTaskGroup(of: (Chemin, Double)?.self) { g in
+            var enCours = 0
             for e in entrees {
                 // Une adresse écrite en chiffres n’a qu’une famille.
                 let v4seul = IPv4Address(e.hote) != nil, v6seul = IPv6Address(e.hote) != nil
-                for v6 in [false, true] where (adresses == .automatique || (adresses == .v6) == v6) && !(v6 && v4seul) && !(!v6 && v6seul) { g.addTask { await essaie(e, v6: v6, prive: prive, attente: attente, prefixe: prefixe) } }
+                for v6 in [false, true] where (adresses == .automatique || (adresses == .v6) == v6) && !(v6 && v4seul) && !(!v6 && v6seul) { enCours += 1; g.addTask { await essaie(e, v6: v6, prive: prive, attente: attente, prefixe: prefixe) } }
             }
             var l: [(chemin: Chemin, delai: Double)] = []
             for await x in g {
-                guard let x else { continue }
                 // Les autres ont encore un instant pour répondre, pas plus. Une réponse fausse, `delai` négatif, sonne la fin.
-                if x.1 < 0 { g.cancelAll(); break }
-                if l.isEmpty { g.addTask { try? await Task.sleep(for: .milliseconds(700)); return (x.0, -1) } }
-                l.append((x.0, x.1))
+                if let x, x.1 < 0 { break }
+                enCours -= 1
+                if let x {
+                    if l.isEmpty { g.addTask { try? await Task.sleep(for: .seconds(sursis)); return (x.0, -1) } }
+                    l.append((x.0, x.1))
+                }
+                if enCours == 0 { break }
             }
+            g.cancelAll()
             return l
         }
         return Chemins.range(r)

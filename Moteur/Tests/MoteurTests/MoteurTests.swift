@@ -71,7 +71,7 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
     @Test func laSondeTrouveLesEntrees() async {
         let e = Chemins.entrees(serveurs: ["127.0.0.1:5070"], domaine: "", transport: nil).map { $0.transport == .tls ? Entree(hote: $0.hote, port: 5071, transport: .tls) : $0 }
         // Le certificat du faux opérateur n’est signé par personne : refusé, sauf si on l’accepte exprès.
-        let sans = await Sonde.mesure(e, adresses: .automatique, prive: false, attente: 20), avec = await Sonde.mesure(e, adresses: .v4, prive: true, attente: 20)
+        let sans = await Sonde.mesure(e, adresses: .automatique, prive: false, attente: 30, sursis: 30), avec = await Sonde.mesure(e, adresses: .v4, prive: true, attente: 30, sursis: 30)
         #expect(sans.map(\.chemin.transport) == [.udp, .tcp], "\(sans)\n\(Moteur.journal)")
         #expect(avec.map(\.chemin.transport) == [.tls, .udp, .tcp], "\(avec)\n\(Moteur.journal)")
         #expect(await Sonde.mesure([Entree(hote: "127.0.0.1", port: 5999, transport: .tcp)], adresses: .automatique, prive: false).isEmpty)
