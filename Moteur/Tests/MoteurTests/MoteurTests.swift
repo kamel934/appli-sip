@@ -122,6 +122,20 @@ func journal(_ morceau: String, _ s: Double = 15) async throws -> Bool {
             m.raccroche(a); _ = try await o.etat(a, .fini); #expect(try await journal("\"fin\""))
         }
     }
+    /// Derrière une box, il faut annoncer l’adresse vue d’internet, sinon personne ne s’entend.
+    @Test func laVoixPasseLaBox() async throws {
+        var l = ligne(); l.reglages.passage = .stun; l.reglages.serveurPassage = "127.0.0.1:5079"
+        try await avec(l) { id in
+            let a = try await enLigne(id)
+            #expect(try await journal("\"parStun\":true"), "\(Moteur.journal.suffix(5000))")
+            var n = 0; for _ in 0..<50 where n == 0 { try await Task.sleep(for: .milliseconds(100)); n = await m.paquetsRecus(a) }
+            #expect(n > 0); #expect(await m.bilan(a)?.contains("adresse annoncée privée") == true)
+            m.raccroche(a); _ = try await o.etat(a, .fini)
+        }
+        // Un serveur sur place n’a besoin de personne.
+        try await avec(ligne()) { id in let a = try await enLigne(id); #expect(try await journal("\"parStun\":false")); m.raccroche(a); _ = try await o.etat(a, .fini) }
+    }
+    @Test func unServeurSurPlace() async { #expect(await Sonde.surPlace("127.0.0.1")); #expect(await Sonde.surPlace("localhost")); #expect(await !Sonde.surPlace("203.0.113.5")) }
     @Test func unAppelComplet() async throws {
         try await avec(ligne()) { id in
             let a = try await m.appelle(id, "0199000001", codecs: Codec.habituels, masque: false)

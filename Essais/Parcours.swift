@@ -40,6 +40,16 @@ final class Parcours: XCTestCase {
     private func pret() { ouvre(); connecte(); dit("Ta ligne répond", 25); photo("ligne prête"); app.buttons["ouvrir"].tap(); vois(app.navigationBars["Appels"]) }
     private func compose(_ n: String) { app.tabBars.buttons["Clavier"].tap(); for c in n { app.buttons["touche-\(c)"].tap() }; app.buttons["appeler"].tap() }
 
+    /// On descend dans le répertoire : les boutons du bas restent là.
+    func testBarreDuBas() {
+        app.launchEnvironment = ["DEMO": "normal", "PAGE": "contacts", "SANS_SYSTEME": "1"]; app.launch()
+        vois(app.tabBars.buttons["Contacts"], 20)
+        let avant = app.tabBars.firstMatch.frame.width
+        app.swipeUp(); app.swipeUp(); sleep(1); photo("répertoire descendu")
+        for b in ["Appels", "Contacts", "Clavier"] { XCTAssertTrue(app.tabBars.buttons[b].isHittable, b) }
+        XCTAssertEqual(app.tabBars.firstMatch.frame.width, avant, accuracy: 2)
+        app.tabBars.buttons["Clavier"].tap(); vois(app.buttons["touche-5"])
+    }
     func testCodesRefuses() { ouvre(); connecte("faux"); dit("Codes refusés", 25); photo("codes refusés") }
 
     func testAppeler() {

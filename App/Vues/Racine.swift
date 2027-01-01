@@ -17,7 +17,7 @@ struct Racine: View {
                     Tab("Clavier", systemImage: "circle.grid.3x3.fill", value: Onglet.clavier) { pile(.clavier) { Clavier() } }
                     Tab("Recherche", systemImage: "magnifyingglass", value: Onglet.recherche) { pile(.recherche) { Chercher() } }
                 }
-                .tabBarMinimizeBehavior(.onScrollDown)
+                .tabBarMinimizeBehavior(.never)
                 .modifier(Reduit(actif: !tel.appels.isEmpty && !tel.deplie))
                 .sheet(isPresented: $nav.connexion) { Connexion(premiere: false) }
             }

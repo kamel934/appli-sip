@@ -179,7 +179,7 @@ struct Avance: View {
                     Picker("Se réinscrire", selection: lien(\.duree)) { Text("Automatique").tag(0); Text("1 minute").tag(60); Text("2 minutes").tag(120); Text("10 minutes").tag(600); Text("30 minutes").tag(1800); Text("1 heure").tag(3600) }
                     Picker("Garder le contact", selection: lien(\.contact)) { Text("Automatique").tag(0); Text("10 secondes").tag(10); Text("30 secondes").tag(30); Text("1 minute").tag(60); Text("Jamais").tag(-1) }
                     Picker("Passer la box (NAT)", selection: lien(\.passage)) { Text("Automatique").tag(Passage.automatique); Text("STUN").tag(Passage.stun); Text("TURN et ICE").tag(Passage.turn); Text("Rien").tag(Passage.rien) }
-                    if r.passage == .stun || r.passage == .turn { champ("Serveur", "stun.exemple.com", lien(\.serveurPassage)) }
+                    if r.passage == .stun || r.passage == .turn { champ("Serveur", r.passage == .stun ? "Automatique" : "turn.exemple.com", lien(\.serveurPassage)) }
                     if r.passage == .turn { champ("Compte", "Nom", lien(\.comptePassage)); HStack { Text("Mot de passe"); MotDePasse(texte: $cle).multilineTextAlignment(.trailing) } }
                 }
                 Section { champ("Nom affiché", "Automatique", lien(\.nomAffiche)); champ("Numéro présenté", "Automatique", lien(\.numeroPresente)) } header: { Text("Mon identité") } footer: { Text("Beaucoup d’opérateurs n’acceptent que les numéros de ton contrat.") }

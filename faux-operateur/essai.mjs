@@ -8,6 +8,7 @@ const signe = (r, m, uri, mdp = 'secret1') => { const nonce = /nonce="([^"]+)"/.
 try {
   const R = 'sip:operateur.test'; u.send(req('OPTIONS', R, 'd0'), S + 2, '127.0.0.1'); u.send(req('REGISTER', R, 'd1'), S + 2, '127.0.0.1'); assert.match(await recois(/^SIP\/2.0/), /^SIP\/2.0 403[^]*Call-ID: d1[^]*CLF/); envoie(req('REGISTER', R, 'r1')); let r = await recois(/^SIP\/2.0 401/); envoie(req('REGISTER', R, 'r1', [signe(r, 'REGISTER', R, 'faux')])); await recois(/^SIP\/2.0 403/);
   envoie(req('REGISTER', R, 'r1', [signe(r, 'REGISTER', R)])); r = await recois(/^SIP\/2.0 200/); assert.match(r, /expires=300/); assert.deepEqual((await commande('etat')).inscrits, ['1001']);
+  const s = Buffer.alloc(20); s.writeUInt16BE(1, 0); s.writeUInt32BE(0x2112a442, 4); const vu = new Promise(ok => rtp.once('message', ok)); rtp.send(s, S + 9, '127.0.0.1'); assert.equal((await vu).readUInt16BE(26), rtp.address().port);
   const offre = `v=0\r\nc=IN IP4 127.0.0.1\r\nm=audio ${rtp.address().port} RTP/AVP 8 101\r\na=rtpmap:101 telephone-event/8000\r\n`, U = 'sip:0199000001@operateur.test', vers = `<${U}>`;
   envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp'], offre, vers)); r = await recois(/^SIP\/2.0 407/); envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp', signe(r, 'INVITE', U)], offre, vers)); await recois(/^SIP\/2.0 180/); r = await recois(/^SIP\/2.0 200/);
   const port = +/m=audio (\d+)/.exec(r)[1], echo = new Promise(ok => rtp.once('message', ok)), voix = Buffer.alloc(172); voix[0] = 0x80; voix[1] = 8; rtp.send(voix, port, '127.0.0.1'); assert.equal((await echo).length, 172);
@@ -15,6 +16,6 @@ try {
   const lui = /To: (.+)/.exec(r)[1]; envoie(req('INVITE', U, 'i1', ['Content-Type: application/sdp'], offre + 'a=sendonly\r\n', lui)); assert.match(await recois(/^SIP\/2.0 200/), /a=recvonly/);
   envoie(req('REFER', U, 'i1', ['Refer-To: <sip:1002@operateur.test>'], '', lui)); await recois(/^SIP\/2.0 202/); assert.match(await recois(/^NOTIFY/), /200 OK/); envoie(req('BYE', U, 'i1', [], '', lui)); await recois(/^SIP\/2.0 200/);
   await commande('appelle?de=0639984107&nom=Nadia'); r = await recois(/^INVITE/); assert.match(r, /From: "Nadia"/);
-  const j = await commande('journal'); assert.equal(j.filter(x => x.quoi === 'touche' && x.touche === '5').length, 1); for (const x of ['codes refusés', 'inscrit', 'décroché', 'attente', 'transfert', 'fin']) assert(j.some(y => y.quoi === x), x);
+  const j = await commande('journal'); assert.equal(j.find(x => x.quoi === 'appel').parStun, true); assert.equal(j.filter(x => x.quoi === 'touche' && x.touche === '5').length, 1); for (const x of ['codes refusés', 'inscrit', 'décroché', 'attente', 'transfert', 'fin']) assert(j.some(y => y.quoi === x), x);
   console.log('Faux opérateur : tout marche');
 } finally { p.kill(); u.close(); rtp.close(); }

@@ -494,6 +494,7 @@ enum Installation { case reussie(Ligne, delai: Int?), refusee, barree, muette }
             guard a.depuis == nil else { return }
             moteur.tonalite(nil); a.depuis = .now; a.phase = .parle; apprends(a)
             if a.sortant { systeme.parle(a.id) }
+            Task { for s in [3, 12] { try? await Task.sleep(for: .seconds(s)); guard a.vivant, let n = a.sip, let b = await moteur.bilan(n) else { return }; note("Voix : \(b)") } }
         case .fini:
             moteur.tonalite(nil); son.sonne(false)
             // L’opérateur ne lit pas le numéro sous cette forme : on l’écrit autrement avant de renoncer.

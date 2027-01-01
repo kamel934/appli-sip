@@ -40,6 +40,23 @@ public enum Sonde {
         }
     }
 
+    /// Vrai si ce serveur est sur le même réseau privé que l’iPhone.
+    static func surPlace(_ hote: String) async -> Bool {
+        await withCheckedContinuation { c in
+            let u = UneFois<Bool>(c)
+            DispatchQueue.global().async {
+                var i = addrinfo(), r: UnsafeMutablePointer<addrinfo>?
+                i.ai_socktype = SOCK_DGRAM
+                guard getaddrinfo(hote, nil, &i, &r) == 0, let r else { return u.rends(false) }
+                defer { freeaddrinfo(r) }
+                var n = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                guard getnameinfo(r.pointee.ai_addr, r.pointee.ai_addrlen, &n, socklen_t(n.count), nil, 0, NI_NUMERICHOST) == 0 else { return u.rends(false) }
+                u.rends(Chemins.privee(String(decoding: n.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)))
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { u.rends(false) }
+        }
+    }
+
     private final class UneFois<T: Sendable>: @unchecked Sendable {
         private let verrou = NSLock()
         private var c: CheckedContinuation<T, Never>?

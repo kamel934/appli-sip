@@ -43,7 +43,18 @@ public enum Chemins {
         guard h.contains(":") || h.allSatisfy({ $0.isNumber || $0 == "." }) else { return true }
         return privee(h) && !privee(source)
     }
-    private static func privee(_ a: String) -> Bool {
+    /// À qui demander l’adresse sous laquelle internet voit cet iPhone. Sans elle, l’opérateur envoie la voix à une adresse que seule la box connaît, et personne ne s’entend.
+    /// Inutile quand le serveur est sur place, chez soi ou au bureau : il faut alors garder l’adresse du réseau local.
+    public static func passage(_ r: Reglages, surPlace: Bool) -> [String] {
+        let habituels = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"], choisi = r.serveurPassage.trimmingCharacters(in: .whitespaces)
+        return switch r.passage {
+        case .automatique: surPlace ? [] : habituels
+        case .stun: choisi.isEmpty ? habituels : [choisi]
+        case .turn, .rien: []
+        }
+    }
+    /// Vrai pour une adresse, en chiffres, qui n’existe que sur un réseau privé.
+    public static func privee(_ a: String) -> Bool {
         if a.contains(":") { let b = a.lowercased(); return b == "::1" || ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { b.hasPrefix($0) } }
         let n = a.split(separator: ".").compactMap { Int($0) }
         guard n.count == 4 else { return false }

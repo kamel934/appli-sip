@@ -46,7 +46,7 @@ public final class Moteur: @unchecked Sendable {
     private var transports: [String: pjsua_transport_id] = [:]
     private var joueurs: [String: pjsua_player_id] = [:]
     private var bandes: [Int32: pjsua_recorder_id] = [:]
-    private var stun = ""
+    private var stun: [String] = []
     private var pret = false
     fileprivate nonisolated(unsafe) static weak var courant: Moteur?
 
@@ -144,13 +144,15 @@ public final class Moteur: @unchecked Sendable {
     public static let porteFermee = 4030
 
     public func inscris(_ c: Compte) async throws {
+        let passages = Chemins.passage(c.ligne.reglages, surPlace: await Sonde.surPlace(c.chemin.hote))
         try await sur { [self] in
             let id = c.ligne.id, r = c.ligne.reglages, t = Textes()
             let tp = try transport(c.chemin, prive: r.certificatPrive)
-            if r.passage == .stun, !r.serveurPassage.isEmpty, stun != r.serveurPassage {
-                stun = r.serveurPassage
-                var s = [t(stun)]
-                pjsua_update_stun_servers(1, &s, 0)
+            // PJSIP n’a qu’une liste pour toutes les lignes : un serveur choisi exprès l’emporte.
+            if !passages.isEmpty, stun != passages, stun.isEmpty || passages.count == 1 {
+                stun = passages
+                var s = passages.map { t($0) }
+                pjsua_update_stun_servers(UInt32(s.count), &s, 0)
             }
             try fixe({ pjsua_acc_config_default($0) }) { (a: UnsafeMutablePointer<pjsua_acc_config>) in
                 let nom = r.nomAffiche.replacingOccurrences(of: "\"", with: "")
@@ -185,7 +187,9 @@ public final class Moteur: @unchecked Sendable {
                 }
                 a.pointee.srtp_secure_signaling = 0
                 a.pointee.sip_stun_use = r.passage == .stun ? PJSUA_STUN_USE_DEFAULT : PJSUA_STUN_USE_DISABLED
-                a.pointee.media_stun_use = r.passage == .stun ? PJSUA_STUN_USE_DEFAULT : PJSUA_STUN_USE_DISABLED
+                a.pointee.media_stun_use = passages.isEmpty ? PJSUA_STUN_USE_DISABLED : PJSUA_STUN_RETRY_ON_FAILURE
+                // À défaut, l’adresse sous laquelle l’opérateur a vu arriver l’inscription.
+                a.pointee.allow_sdp_nat_rewrite = r.passage == .rien ? 0 : 1
                 if r.passage == .rien { a.pointee.allow_contact_rewrite = 0; a.pointee.allow_via_rewrite = 0 }
                 if r.passage == .turn, !r.serveurPassage.isEmpty {
                     a.pointee.ice_cfg_use = PJSUA_ICE_CONFIG_USE_CUSTOM
@@ -368,6 +372,19 @@ public final class Moteur: @unchecked Sendable {
     /// Ce qui est déjà arrivé dans l’oreille, même avant que la personne décroche.
     public func paquetsRecus(_ a: Int32) async -> Int {
         (try? await sur { var s = pjsua_stream_stat(); return pjsua_call_get_stream_stat(a, 0, &s) == 0 ? Int(s.rtcp.rx.pkt) : 0 }) ?? 0
+    }
+    /// Où en est la voix, pour le rapport. Aucune adresse n’y figure.
+    public func bilan(_ a: Int32) async -> String? {
+        try? await sur {
+            var s = pjsua_stream_stat(), i = pjmedia_transport_info(), ecouteur: UInt32 = 0, micro: UInt32 = 0
+            guard pjsua_call_get_stream_stat(a, 0, &s) == 0 else { return "aucune voix ouverte" }
+            pjmedia_transport_info_init(&i)
+            var n = [CChar](repeating: 0, count: 80)
+            if pjsua_call_get_med_transport_info(a, 0, &i) == 0 { _ = pj_sockaddr_print(&i.sock_info.rtp_addr_name, &n, Int32(n.count), 0) }
+            let adresse = String(decoding: n.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            pjsua_conf_get_signal_level(0, &ecouteur, &micro)
+            return "\(s.rtcp.rx.pkt) paquets reçus, \(s.rtcp.tx.pkt) envoyés, adresse annoncée \(adresse.isEmpty ? "inconnue" : Chemins.privee(adresse) ? "privée" : "publique"), son \(pjsua_snd_is_active() != 0 ? "ouvert" : "fermé"), micro \(micro), écouteur \(ecouteur)"
+        }
     }
     public func qualite(_ a: Int32) async -> Qualite? {
         try? await sur {

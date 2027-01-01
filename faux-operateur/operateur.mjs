@@ -30,6 +30,17 @@ function identifie(q, voie, compte) {
   repond(q, voie, mandataire ? 407 : 401, 'Unauthorized', [`${mandataire ? 'Proxy' : 'WWW'}-Authenticate: Digest realm="${DOMAINE}", nonce="${jeton()}", algorithm=MD5, qop="auth"`]); return false;
 }
 
+// ---------- « Sous quelle adresse me vois-tu ? » L'appli le demande avant d'annoncer où envoyer la voix.
+const demandes = new Set(), miroir = dgram.createSocket('udp4');
+miroir.on('message', (m, r) => {
+  if (m.length < 20 || m.readUInt16BE(0) !== 1) return; demandes.add(r.port);
+  const ip = r.address.split('.').map(Number), b = Buffer.alloc(44); b.writeUInt16BE(0x101, 0); b.writeUInt16BE(24, 2); m.copy(b, 4, 4, 20);
+  b.writeUInt16BE(1, 20); b.writeUInt16BE(8, 22); b[25] = 1; b.writeUInt16BE(r.port, 26); ip.forEach((x, i) => { b[28 + i] = x; });
+  b.writeUInt16BE(32, 32); b.writeUInt16BE(8, 34); b[37] = 1; b.writeUInt16BE(r.port ^ 0x2112, 38); ip.forEach((x, i) => { b[40 + i] = x ^ [0x21, 0x12, 0xa4, 0x42][i]; });
+  miroir.send(b, r.port, r.address);
+});
+miroir.bind(PORT + 9, HOTE);
+
 // ---------- La voix : ce qui arrive repart, et les touches sont notées.
 function voix(d) {
   const s = dgram.createSocket(d.voie.v6 ? 'udp6' : 'udp4'); d.voix = s; d.recus = 0; let derniere = -1;
@@ -88,7 +99,7 @@ async function recoit(texte, voie) {
       if (d) { const sens = /a=(sendonly|inactive)/.test(q.corps) ? 'recvonly' : 'sendrecv'; d.attente = sens !== 'sendrecv'; note(d.attente ? 'attente' : 'reprise', { numero: d.numero }); return repond(q, voie, 200, 'OK', [...TEXTE, contact(voie)], sdp(d, q.corps, sens)); }
       const compte = qui(q.e.from[0]), numero = qui(q.uri), prive = /id/.test(q.e.privacy?.[0] || ''), vrai = prive ? qui(q.e['p-preferred-identity']?.[0] || '') : compte;
       if (!identifie(q, voie, vrai)) return;
-      repond(q, voie, 100, 'Trying'); note('appel', { de: compte, vers: numero, masque: prive, codecs: [...q.corps.matchAll(/a=rtpmap:\d+ ([^/\r\n]+)/g)].map(m => m[1]) });
+      repond(q, voie, 100, 'Trying'); note('appel', { de: compte, vers: numero, masque: prive, parStun: demandes.has(+(/m=audio (\d+)/.exec(q.corps) || [])[1]), codecs: [...q.corps.matchAll(/a=rtpmap:\d+ ([^/\r\n]+)/g)].map(m => m[1]) });
       const non = { '0199000002': [486, 'Busy Here'], '0199000003': [403, 'Forbidden'], '0199000004': [404, 'Not Found'], '0199000006': [404, 'Not Found'] }[numero];
       if (non) return setTimeout(() => repond(q, voie, ...non), 150);
       // Comme les grands réseaux : il attend un accusé de réception avant de faire sonner, et donne une adresse de retour que lui seul connaît.
