@@ -146,7 +146,7 @@ if (CLE) tls.createServer({ key: readFileSync(CLE), cert: readFileSync(CERT) }, 
 // ---------- Les commandes des essais.
 http.createServer(async (q, r) => {
   const l = new URL(q.url, 'http://x'), p = k => l.searchParams.get(k); let j = { ok: true };
-  if (l.pathname === '/journal') j = journal; else if (l.pathname === '/efface') journal.length = 0;
+  if (l.pathname === '/journal') j = journal; else if (l.pathname === '/efface') { journal.length = 0; demandes.clear(); }
   else if (l.pathname === '/appelle') j = { ok: await appelle(p('vers') || '1001', p('de') || '0639984107', p('nom') || '') };
   else if (l.pathname === '/raccroche') { for (const d of Object.values(dialogues)) { if (d.decroche) demande(d, 'BYE'); else if (!d.q) d.voie.envoie([`CANCEL ${d.cible} SIP/2.0`, `Via: SIP/2.0/${d.voie.nom.toUpperCase()} ${HOTE}:${d.voie.local};rport;branch=z9hG4bK${d.branche2}`, 'Max-Forwards: 70', 'From: ' + d.moi, 'To: ' + d.lui, 'Call-ID: ' + d.id, `CSeq: ${d.cseq} CANCEL`, 'Content-Length: 0', '', ''].join('\r\n')); finit(d); } }
   else if (l.pathname === '/etat') j = { inscrits: Object.keys(inscrits), appels: Object.values(dialogues).map(d => ({ numero: d.numero, decroche: !!d.decroche, attente: !!d.attente, paquets: d.recus || 0, codec: d.codec })) };
